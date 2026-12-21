@@ -100,8 +100,13 @@
  *
  *   gcc: https://gcc.gnu.org/bugzilla/show_bug.cgi?id=108896
  * clang: https://reviews.llvm.org/D148381
+ *
+ * Disabled on this 6.6.30 tree when built with Clang >= 18 + UBSAN_TRAP:
+ * un-audited flexible arrays (e.g. nl80211_trigger_scan's request->channels[]
+ * before request->n_channels is assigned) trap on brk #0x5512, whereas GKI
+ * r510928 (Clang 17) left __counted_by empty.
  */
-#if __has_attribute(__counted_by__)
+#if 0 && __has_attribute(__counted_by__)
 # define __counted_by(member)		__attribute__((__counted_by__(member)))
 #else
 # define __counted_by(member)
