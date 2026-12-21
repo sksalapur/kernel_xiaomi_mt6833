@@ -2939,6 +2939,20 @@ void p2pRoleFsmRunEventCsaDone(struct ADAPTER *prAdapter,
 					      prChnlReqInfo->eBand);
 #endif
 		}
+		if (p2pFuncIsAPMode(prAdapter->rWifiVar.prP2PConnSettings[
+				prP2pBssInfo->u4PrivateData]) &&
+		    (prAdapter->rWifiVar.eDbdcMode == ENUM_DBDC_MODE_DISABLED ||
+		     prP2pBssInfo->eBand == prChnlReqInfo->eBand)) {
+			p2pFuncDfsSwitchCh(prAdapter,
+					   prP2pBssInfo,
+					   prChnlReqInfo);
+			p2pRoleFsmStaCsaUpdt(prAdapter,
+					     prClientList,
+					     prP2pBssInfo->eBand);
+			cnmTimerStopTimer(prAdapter,
+					  &prP2pBssInfo->rP2pCsaDoneTimer);
+			goto exit;
+		}
 		p2pCsaControlFlow(prAdapter,
 				prP2pBssInfo,
 				prChnlReqInfo);
@@ -4182,6 +4196,10 @@ p2pRoleFsmRunEventChnlGrant(struct ADAPTER *prAdapter,
 				kalP2pIndicateChnlSwitch(prAdapter,
 					prBssInfo);
 			} else { /* GO */
+				if (!IS_BSS_ACTIVE(prBssInfo))
+					nicActivateNetwork(prAdapter,
+						NETWORK_ID(prBssInfo->ucBssIndex,
+							prBssInfo->ucLinkIndex));
 				p2pFuncDfsSwitchCh(prAdapter,
 					prBssInfo,
 					&prP2pRoleFsmInfo->rChnlReqInfo[0]);

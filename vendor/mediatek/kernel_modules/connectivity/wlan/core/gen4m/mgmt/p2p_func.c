@@ -8062,21 +8062,53 @@ void p2pCrossBandStaSccFilter(struct ADAPTER *prAdapter,
 		enum ENUM_P2P_FILTER_SCENARIO_TYPE eFilterScnario)
 {
 	struct BSS_INFO *aliveBss[MAX_BSSID_NUM] = { 0 };
+	struct BSS_INFO *prStaBss = NULL;
 	uint8_t ucNumAliveBss;
 
 	ucNumAliveBss = cnmGetAliveNonSapBssInfo(
 						prAdapter, aliveBss);
 
-	if (ucNumAliveBss == 0 ||
-		!aliveBss[0]) {
+	prStaBss = aisGetConnectedBssInfo(prAdapter);
+	if (!prStaBss && ucNumAliveBss > 0 && aliveBss[0] &&
+		(!IS_BSS_AIS(aliveBss[0]) ||
+		kalGetMediaStateIndicated(prAdapter->prGlueInfo,
+			aliveBss[0]->ucBssIndex) == MEDIA_STATE_CONNECTED))
+		prStaBss = aliveBss[0];
+
+	if (!prStaBss || !prP2pBssInfo || prStaBss->ucPrimaryChannel == 0 ||
+		prStaBss->eBand <= BAND_NULL || prStaBss->eBand >= BAND_NUM) {
 		*ucChSwithCandNum = 0;
 		return;
 	}
+
+	if (prStaBss->eBand == prP2pBssInfo->eBand &&
+		prStaBss->ucPrimaryChannel == prP2pBssInfo->ucPrimaryChannel) {
+		DBGLOG(P2P, INFO, "[SCC] Keep StaCH(%d)\n",
+			prStaBss->ucPrimaryChannel);
+		*ucChSwithCandNum = 0;
+		return;
+	}
+
+	if (wlanGetSupportNss(prAdapter, prP2pBssInfo->ucBssIndex) <= 1 &&
+		prStaBss->eBand != prP2pBssInfo->eBand) {
+		DBGLOG(P2P, INFO,
+			"1 NSS: SAP stays off the STA band, framework restarts it\n");
+		*ucChSwithCandNum = 0;
+		return;
+	}
+
+	if (rlmDomainIsLegalDfsChannel(prAdapter,
+		prStaBss->eBand, prStaBss->ucPrimaryChannel)) {
+		DBGLOG(P2P, INFO, "Sta is dfs channel, Not Switch.\n");
+		*ucChSwithCandNum = 0;
+		return;
+	}
+
 	*ucChSwithCandNum = 1;
-	prSapSwitchCand[0].eRfBand = aliveBss[0]->eBand;
-	prSapSwitchCand[0].ucBssIndex = aliveBss[0]->ucBssIndex;
-	prSapSwitchCand[0].ucChLowerBound = aliveBss[0]->ucPrimaryChannel;
-	prSapSwitchCand[0].ucChUpperBound = aliveBss[0]->ucPrimaryChannel;
+	prSapSwitchCand[0].eRfBand = prStaBss->eBand;
+	prSapSwitchCand[0].ucBssIndex = prStaBss->ucBssIndex;
+	prSapSwitchCand[0].ucChLowerBound = prStaBss->ucPrimaryChannel;
+	prSapSwitchCand[0].ucChUpperBound = prStaBss->ucPrimaryChannel;
 
 }
 
@@ -9574,7 +9606,7 @@ bool p2pFuncSwitchSapChannel(
 	eSapBand = prP2pBssInfo->eBand;
 	DBGLOG(P2P, WARN,
 		"StaCH:%d, sapBand:%d\n", ucStaChannelNum, eSapBand);
-	if ((eSapBand == BAND_2G4) &&
+	if ((eSapBand == BAND_2G4) && (ucStaChannelNum > 0) &&
 		(prAdapter->rWifiVar.u2Ap2gDisableChannel &
 		BIT(ucStaChannelNum - 1))) {
 		DBGLOG(P2P, WARN,

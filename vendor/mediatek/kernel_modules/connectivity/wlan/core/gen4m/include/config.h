@@ -1662,7 +1662,7 @@
  * changed to partial scan. The unit of this value is second
  */
 #ifndef CFG_SUPPORT_FULL2PARTIAL_SCAN
-#define CFG_SUPPORT_FULL2PARTIAL_SCAN      (1)
+#define CFG_SUPPORT_FULL2PARTIAL_SCAN      (0)
 #endif
 #define CFG_SCAN_FULL2PARTIAL_PERIOD       (60)
 
@@ -1671,7 +1671,7 @@
  *------------------------------------------------------------------------------
  */
 #if CFG_MTK_ANDROID_WMT && CFG_MTK_WIFI_PLAT_ALPS
-#define CFG_SUPPORT_SCAN_CACHE_RESULT      (1)
+#define CFG_SUPPORT_SCAN_CACHE_RESULT      (0)
 #else
 #define CFG_SUPPORT_SCAN_CACHE_RESULT      (0)
 #endif
@@ -2139,7 +2139,7 @@
  * issues, eg. cross band switch.
  *------------------------------------------------------------------------------
  */
-#define CFG_SEND_DEAUTH_DURING_CHNL_SWITCH    1
+#define CFG_SEND_DEAUTH_DURING_CHNL_SWITCH    0
 
 /*------------------------------------------------------------------------------
  *Smart Gear Feature Configure
