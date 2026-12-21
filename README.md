@@ -32,6 +32,19 @@ Linux **`6.6.30`** (`android15-6.6` GKI) kernel tree for **Redmi Note 10 5G / Re
 - **`7781ec18e` — `compiler_attributes.h: disable __counted_by for 6.6.30 under Clang >= 18 + UBSAN_TRAP`**
   - GKI `android15-6.6` (`build.config.constants`) targeted Clang 17 (`r510928`), where `__has_attribute(__counted_by__)` is false. Linux `6.6.30` contains un-audited flexible arrays (such as `nl80211_trigger_scan` indexing `request->channels[n_channels]` before assigning `request->n_channels`) that trap on `brk #0x5512` (`UBSAN: array index out of bounds`) when compiled with AOSP Clang 18–20+ (`clang-r547379`) under `CONFIG_UBSAN_TRAP=y`.
   - Disables `__counted_by(member)` in [`include/linux/compiler_attributes.h`](include/linux/compiler_attributes.h) to match `r510928` behavior across all 33 flexible-array annotations while keeping full static `UBSAN_ARRAY_BOUNDS` and `UBSAN_LOCAL_BOUNDS` trapping intact.
+- **`FLUX` (`6.6.30-Flux` / `6.6.30-Flux-KSU`) — Production Tuning, Charging Control, EAS/ADPF & KernelSU Variants**
+  - **`camellia/flux.config` & `camellia/build.sh`:** Replaces factory `userdebug.config` (strips `UBSAN`, `KASAN`, `DEBUG_KMEMLEAK`, `DEBUG_PREEMPT`, `DEBUG_ATOMIC_SLEEP`, `DEBUG_OBJECTS_TIMERS`, `MTK_PANIC_ON_WARN`, and subsystem debug loggers) while preserving `logcat`, `dmesg`, `pstore`/`ramoops`, `KALLSYMS_ALL`, `/proc/config.gz`, `MAGIC_SYSRQ`, `DEBUG_FS`, `MTK_IRQ_MONITOR=m`, and runtime MTK flags (`MEDIATEK_ERRATUM_690001`, `MTK_SERROR_HOOK`, `MTK_ORIGIN_CHANGE`, `MTK_GZ_IDLE`, `MODULE_SIG_PROTECT=n`, `MTK_WIFI_PRODUCT=n`, `SLAB_FREELIST_HARDENED=n`, `LTO_NONE=y` with optional `FLUX_LTO=thin` / `FLUX_SLAB_HARDENED=y` toggles).
+  - **Scheduler & Timer:** `CONFIG_HZ=300` over Linux 6.6 native **EEVDF**, adds `cpufreq_sugov_ext.ko`, `scheduler.ko`, `powerhal_cpu_ctrl.ko`, and `mtk_ioctl_powerhal.ko` (`276` modules total in `camellia/ramdisk-modules.txt`), and sets `&eas_info { version = <551>; };` in `camellia.dts`.
+  - **Network & Memory:** `bbr` default TCP congestion control + `fq` default qdisc (`CAKE` compiled); `zsmalloc` + `lz4` primary + `zstd` idle multi-comp ZRAM (`ZRAM_MEMORY_TRACKING`, `ZRAM_WRITEBACK`, `CRYPTO_ZSTD`) + **MGLRU** (`LRU_GEN_ENABLED=y`).
+  - **Charging Control:** Exposes RW `/sys/devices/platform/charger/fast_charge` (`mtk_charger.c`) and RW bypass `/sys/devices/platform/battery-manager/power_supply/battery/charge_enabled` (`mtk-battery-manager.c`).
+  - **ADPF Safety Fixes:** Fixes 3x `kcalloc(n, n * sizeof(...))` multiplication bugs and caps `work_duration_size <= ADPF_MAX_THREAD` (`32`) with NULL checks in `ioctl_powerhal.c` and `powerhal_cpu_ctrl.c`.
+  - **Two Variants:** **`FLUX-base`** (`-Flux`, unrooted default) and **`FLUX-KSU`** (`-Flux-KSU`, opt-in upstream [`tiann/KernelSU`](https://github.com/tiann/KernelSU) `v3.3.2-9-gdc48a9d7`, `CONFIG_KSU_DEBUG=n`, wired dynamically via `FLUX_VARIANT=ksu` so `drivers/kernelsu` stays untracked).
+  - **Compile fix:** Guards unused `refill_order_callback` in `mtk_dmabuf_monitor.c` when `CONFIG_MTK_IOMMU_DEBUG` is disabled.
+
+### Verified `FLUX-base` Metrics vs. Baseline `6.6.30-4k` (VoltageOS 17 `M2103K19I`)
+- Kernel size: `Image` `31M` → **`29M`** (`29,673,984 B`), `Image.gz` `13M` → **`12M`** (`12,503,942 B`, `-6.9%`)
+- SystemUI `gfxinfo` (`1,752` vs `1,715` frames): Janky frames **`15.75%` → `5.19%`**, legacy **`36.42%` → `14.99%`**, p50 **`14ms` → `10ms`**, p95 **`57ms` → `34ms`**, Missed Vsync **`63` → `32`**, Slow UI **`221` → `66`**, Slow draw **`176` → `43`**, GPU `4950ms` stalls **`102` → `52`**
+- Runtime: `bbr`/`fq`, `HZ=300`, `sugov_ext` + `scheduler`/`powerhal_cpu_ctrl`/`mtk_ioctl_powerhal`, `LRU_GEN=0x0001`, `fast_charge` & `charge_enabled` (`sysfs_charge_control`), `/proc/perfmgr_powerhal/ioctl_powerhal_adpf`, `0` crashes.
 
 ---
 
@@ -99,7 +112,8 @@ All credit for bringing Linux 6.6 (`android15-6.6`) to `camellia` belongs to ups
 - **[dm700-devs](https://github.com/dm700-devs)** (`rio004`, `bengris32`, `SahilSonar`, et al.) — Early open-source `camellia` MT6833 kernel and device bring-up.
 - **Google (AOSP `android15-6.6`), Linux Kernel, MediaTek & Xiaomi MiCode** — Base GKI `6.6.30` kernel, MediaTek `kernel_device_modules-6.6`, Mali Avalon `r49p1`, connectivity drivers, and stock Xiaomi peripheral drivers.
 - **[osm0sis](https://github.com/osm0sis)** — [AnyKernel3](https://github.com/osm0sis/AnyKernel3) installer framework used for recovery-flashable kernel packages.
-- **[sksalapur](https://github.com/sksalapur)** — Downstream-only additions in this fork: recovery touch port (`c4f935356` for `NT36672C`/`NT36672D`/`FT8722` panels + ramdisk firmware list), Clang `18–20` `__counted_by`/`UBSAN_TRAP` fix (`7781ec18e`), and VoltageOS 17 boot packaging & testing.
+- **[tiann & KernelSU contributors](https://github.com/tiann/KernelSU)** — Official upstream KernelSU (`v3.3.2`) integrated optionally in the `FLUX-KSU` build variant (`FLUX_VARIANT=ksu`).
+- **[sksalapur](https://github.com/sksalapur)** — Downstream additions in this fork: recovery touch port (`c4f935356`), Clang `18–20` `__counted_by`/`UBSAN_TRAP` fix (`7781ec18e`), `gen4m` STA/SAP/regulatory fixes (`c6666882b`), and the `FLUX` (`6.6.30-Flux` / `6.6.30-Flux-KSU`) config, charging control, EAS/ADPF safety fixes, and VoltageOS 17 packaging & metrics.
 
 ---
 

@@ -1457,6 +1457,45 @@ static void mtk_battery_external_power_changed(struct power_supply *psy)
 	bm->chr_type = cur_chr_type;
 }
 
+static bool camellia_charge_enabled = true;
+
+static ssize_t charge_enabled_show(struct device *dev,
+				   struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", camellia_charge_enabled ? 1 : 0);
+}
+
+static ssize_t charge_enabled_store(struct device *dev,
+				    struct device_attribute *attr,
+				    const char *buf, size_t count)
+{
+	struct power_supply *chg_psy;
+	union power_supply_propval val;
+	bool en;
+	int ret;
+
+	ret = kstrtobool(buf, &en);
+	if (ret)
+		return ret;
+
+	chg_psy = power_supply_get_by_name("mtk-master-charger");
+	if (!chg_psy)
+		return -ENODEV;
+
+	/* force_disable_pp: 1 disables charging (bypass), 0 re-enables */
+	val.intval = en ? 0 : 1;
+	ret = power_supply_set_property(chg_psy,
+		POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT_MAX, &val);
+	power_supply_put(chg_psy);
+	if (ret)
+		return ret;
+
+	camellia_charge_enabled = en;
+	return count;
+}
+
+static DEVICE_ATTR_RW(charge_enabled);
+
 void bm_battery_service_init(struct mtk_battery_manager *bm)
 {
 	struct battery_data *bs_data;
@@ -1485,6 +1524,8 @@ void bm_battery_service_init(struct mtk_battery_manager *bm)
 		bm->dev, &bm->bs_data.psd, &bm->bs_data.psy_cfg);
 	if (IS_ERR(bm->bs_data.psy))
 		pr_err("[BAT_probe] power_supply_register Battery Fail !!\n");
+	else if (device_create_file(&bm->bs_data.psy->dev, &dev_attr_charge_enabled))
+		pr_err("[BAT_probe] create charge_enabled sysfs failed\n");
 
 	bm->gm1->fixed_uisoc = 0xffff;
 	if (bm->gm_no == 2)

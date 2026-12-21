@@ -605,8 +605,10 @@ int adpf_report_actual_work_duaration(unsigned int sid,
 		return 0;
 
 	mutex_lock(&adpf_mutex);
-	if (sid >= ADPF_MAX_SESSION || sessionList[sid]->used == SESSION_UNUSED) {
-		pr_debug("[%s] sid error: %d", __func__, sid);
+	if (sid >= ADPF_MAX_SESSION || sessionList[sid] == NULL ||
+	    sessionList[sid]->used == SESSION_UNUSED ||
+	    work_duration_size <= 0 || work_duration_size > ADPF_MAX_THREAD) {
+		pr_debug("[%s] sid/size error: sid=%d size=%d", __func__, sid, work_duration_size);
 		mutex_unlock(&adpf_mutex);
 		return -1;
 	}

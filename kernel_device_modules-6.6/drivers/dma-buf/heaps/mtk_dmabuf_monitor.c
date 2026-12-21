@@ -35,7 +35,9 @@
 
 #define MONITOR_MAX_LOG_COUNT 8192  //256kb
 
+#if IS_ENABLED(CONFIG_MTK_IOMMU_DEBUG)
 static mtk_refill_order_cb refill_order_callback;
+#endif
 
 enum {
 	DMABUF_LOG_ALLOC_TIME,

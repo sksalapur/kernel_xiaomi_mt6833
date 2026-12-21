@@ -94,7 +94,7 @@ static long adpf_device_ioctl(struct file *filp,
 			}
 
 			threadIds = kcalloc(t_msgKM->threadIds_size,
-				t_msgKM->threadIds_size*sizeof(__s32),
+				sizeof(__s32),
 				GFP_KERNEL);
 
 			if(!threadIds) {
@@ -126,15 +126,16 @@ static long adpf_device_ioctl(struct file *filp,
 				powerhal_adpf_update_work_duration_fp(t_msgKM->sid,
 					t_msgKM->targetDurationNanos);
 		} else if (t_msgKM->cmd == ADPF_REPORT_ACTUAL_WORK_DURATION) {
-			if (t_msgKM->work_duration_size <= 0) {
-				pr_debug("ADPF_REPORT_ACTUAL_WORK_DURATION threadIds_size error: %d",
+			if (t_msgKM->work_duration_size <= 0 ||
+			    t_msgKM->work_duration_size > ADPF_MAX_THREAD) {
+				pr_debug("ADPF_REPORT_ACTUAL_WORK_DURATION work_duration_size error: %d",
 					t_msgKM->work_duration_size);
-				ret = -EFAULT;
+				ret = -EINVAL;
 				goto ret_ioctl;
 			}
 
 			workDuration = kcalloc(t_msgKM->work_duration_size,
-				t_msgKM->work_duration_size*sizeof(struct _ADPF_WORK_DURATION),
+				sizeof(struct _ADPF_WORK_DURATION),
 				GFP_KERNEL);
 
 			if(!workDuration) {
@@ -176,7 +177,7 @@ static long adpf_device_ioctl(struct file *filp,
 			}
 
 			threadIds = kcalloc(t_msgKM->threadIds_size,
-				t_msgKM->threadIds_size*sizeof(__s32), GFP_KERNEL);
+				sizeof(__s32), GFP_KERNEL);
 
 			if(!threadIds) {
 				pr_debug("ADPF_SET_THREADS threadIds is NULL");
@@ -203,6 +204,10 @@ static long adpf_device_ioctl(struct file *filp,
 		break;
 	case POWERHAL_GET_ADPF_DATA:
 		if (t_msgKM->cmd == ADPF_GET_HINT_SESSION_PREFERED_RATE) {
+			if (!powerhal_adpf_get_hint_session_preferred_rate_fp) {
+				ret = -ENODEV;
+				goto ret_ioctl;
+			}
 			powerhal_adpf_get_hint_session_preferred_rate_fp(&t_msgKM->preferredRate);
 
 			if (perfctl_copy_to_user(t_msgUM, t_msgKM,

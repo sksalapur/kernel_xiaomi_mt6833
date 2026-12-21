@@ -784,3 +784,8 @@
 		drive-strength = <3>;
 	};
 };
+
+/* FLUX: enable MTK EAS 5.5.1 up/down migration tuning without missing DSU nodes */
+&eas_info {
+	version = <551>;
+};

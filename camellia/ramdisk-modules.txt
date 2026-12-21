@@ -61,6 +61,7 @@ cmdq-sec-drv.ko
 cmdq_helper_inf.ko
 conn_md_drv.ko
 connadp.ko
+cpufreq_sugov_ext.ko
 cqhci.ko
 device-apc-mt6765.ko
 devmpu.ko
@@ -191,6 +192,7 @@ mtk_gpufreq_wrapper_legacy.ko
 mtk_hvbpc.ko
 mtk_iommu.ko
 mtk_iommu_util.ko
+mtk_ioctl_powerhal.ko
 mtk_irtx_pwm.ko
 mtk_jpeg.ko
 mtk_low_battery_throttling.ko
@@ -229,6 +231,7 @@ pinctrl-mtk-common-v2_debug.ko
 pinctrl-mtk-v2.ko
 pmic_lbat_service.ko
 pmic_lvsys_notify.ko
+powerhal_cpu_ctrl.ko
 pwm-mtk-disp.ko
 reboot-mode.ko
 regulator-vibrator.ko
@@ -239,6 +242,7 @@ rpmb.ko
 rps_perf.ko
 rt_pd_manager.ko
 rtc-mt6397.ko
+scheduler.ko
 scp.ko
 sec-rng.ko
 snd-soc-mt6359.ko

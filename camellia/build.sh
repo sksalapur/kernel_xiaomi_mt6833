@@ -5,20 +5,66 @@ JOBS="${JOBS:-$(nproc)}"
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "JOBS must be a positive integer" >&2; exit 1; }
 R="$(cd "$(dirname "$0")/.." && pwd)"
 K=$R; DM=$R/kernel_device_modules-6.6
-O="${OUT:-$R/out}/kernel"
+FLUX_VARIANT="${FLUX_VARIANT:-base}"
+[[ "$FLUX_VARIANT" == "base" || "$FLUX_VARIANT" == "ksu" ]] || { echo "FLUX_VARIANT must be base or ksu" >&2; exit 1; }
+O="${OUT:-$R/out-flux-$FLUX_VARIANT}/kernel"
 A=(-C "$K" O="$O" ARCH=arm64 LLVM=1 LLVM_IAS=1 KCONFIG_EXT_PREFIX="kernel_device_modules-6.6/")
+KSU_DIR="${KSU_DIR:-$R/../KernelSU}"
+ADDED_KSU_KCONFIG=0
+ADDED_KSU_LINK=0
+cleanup_ksu() {
+  if [ "$ADDED_KSU_KCONFIG" = 1 ]; then
+    sed -i '\|source "drivers/kernelsu/Kconfig"|d' "$K/drivers/Kconfig"
+  fi
+  if [ "$ADDED_KSU_LINK" = 1 ]; then
+    rm -f "$K/drivers/kernelsu"
+  fi
+}
+trap cleanup_ksu EXIT
+if [ "$FLUX_VARIANT" = "ksu" ]; then
+  [ -f "$KSU_DIR/kernel/Kconfig" ] || { echo "KernelSU not found at $KSU_DIR (set KSU_DIR)" >&2; exit 1; }
+  if [ ! -e "$K/drivers/kernelsu" ]; then
+    ln -s "$KSU_DIR/kernel" "$K/drivers/kernelsu"
+    ADDED_KSU_LINK=1
+  fi
+  if ! grep -q 'drivers/kernelsu/Kconfig' "$K/drivers/Kconfig"; then
+    sed -i '/^endmenu$/i source "drivers/kernelsu/Kconfig"' "$K/drivers/Kconfig"
+    ADDED_KSU_KCONFIG=1
+  fi
+fi
 if [ "$1" != mtk-only ]; then
 mkdir -p "$O"; : > "$O/.config"
 ( cd "$O" && make "${A[@]}" gki_defconfig > config.log 2>&1 && \
   bash "$K/scripts/kconfig/merge_config.sh" -m .config "$DM/arch/arm64/configs/mgk_64_k66_defconfig" \
-     "$DM/kernel/configs/mt6833_overlay.config" "$DM/kernel/configs/sign.config" "$DM/kernel/configs/userdebug.config" >> config.log 2>&1 )
+     "$DM/kernel/configs/mt6833_overlay.config" "$DM/kernel/configs/sign.config" "$K/camellia/flux.config" >> config.log 2>&1 )
 "$K/scripts/config" --file "$O/.config" -d WERROR -d DEBUG_INFO_BTF -d MMC_DW -d MODULE_SIG_FORCE -d TRIM_UNUSED_KSYMS -d DEBUG_DRIVER --set-str MICROTRUST_TEE_VERSION 400 --set-str MODULE_SIG_KEY certs/signing_key.pem -d MTK_CROSS_SCHEDULER -d CSA37F71_SENSOR_NDT -d CHARGER_MT6379 -m MTK_IMGSENSOR_ISP6S_MON -e MACH_CAMERA_MT6833 --set-str CUSTOM_KERNEL_IMGSENSOR "ov48b_qtech_main_mipi_raw ov48b_aac_main_mipi_raw ov8856_ofilm_front_mipi_raw ov8856_aac_front_mipi_raw gc02m1b_qtech_depth_mipi_mono gc02m1b_aac_depth_mipi_mono hi259h_qtech_macro_mipi_raw hi259h_aac_macro_mipi_raw ov02b10_aac_macro_mipi_raw" -d DEVICE_MODULES_CHARGER_MT6370 -m CUSTOM_KERNEL_SENSORHUB -d CAMERA_PMIC_ENABLE -d MTK_LENS -d SND_SOC_SIA91XX_V3_1_0 -d DEVICE_MODULES_SND_SOC_MT6991 -m DRM_PANEL_CAMELLIA -m NFC_ST21NFC
+if [ "$FLUX_VARIANT" = "ksu" ]; then
+  "$K/scripts/config" --file "$O/.config" --set-str LOCALVERSION "-Flux-KSU" -e KSU -d KSU_DEBUG
+else
+  "$K/scripts/config" --file "$O/.config" --set-str LOCALVERSION "-Flux" -d KSU
+fi
 make "${A[@]}" olddefconfig >> "$O/config.log" 2>&1
 "$K/scripts/config" --file "$O/.config" -e SDCARD_FS -e PSTORE -e PSTORE_RAM -e PSTORE_CONSOLE -e PSTORE_PMSG -e PSTORE_FTRACE \
   -e SERIAL_8250 -e SERIAL_8250_CONSOLE -e SERIAL_8250_MT6577 -e SERIAL_EARLYCON \
-  --set-str CMDLINE "stack_depot_disable=on cgroup_disable=pressure kasan.stacktrace=off bootconfig mem_sleep_default=s2idle"
+  --set-str CMDLINE "stack_depot_disable=on cgroup_disable=pressure bootconfig mem_sleep_default=s2idle"
 "$K/scripts/config" --file "$O/.config" -e FB -e FB_DEVICE -e DRM_FBDEV_EMULATION -d FRAMEBUFFER_CONSOLE
-"$K/scripts/config" --file "$O/.config" -d ZRAM_DEF_COMP_LZORLE -e ZRAM_DEF_COMP_LZ4 --set-str ZRAM_DEF_COMP lz4
+"$K/scripts/config" --file "$O/.config" -m ZSMALLOC -m ZRAM -d ZRAM_DEF_COMP_LZORLE -e ZRAM_DEF_COMP_LZ4 --set-str ZRAM_DEF_COMP lz4 -e ZRAM_WRITEBACK -e ZRAM_MEMORY_TRACKING -e ZRAM_MULTI_COMP -e CRYPTO_ZSTD
+"$K/scripts/config" --file "$O/.config" -e TCP_CONG_ADVANCED -e TCP_CONG_BBR -e TCP_CONG_CUBIC -e DEFAULT_BBR --set-str DEFAULT_TCP_CONG bbr -e NET_SCH_DEFAULT -e DEFAULT_FQ -e NET_SCH_CAKE
+"$K/scripts/config" --file "$O/.config" -d HZ_250 -e HZ_300 --set-val HZ 300
+FLUX_LTO="${FLUX_LTO:-none}"
+FLUX_SLAB_HARDENED="${FLUX_SLAB_HARDENED:-n}"
+if [ "$FLUX_LTO" = "thin" ]; then
+  "$K/scripts/config" --file "$O/.config" -d LTO_NONE -e LTO_CLANG_THIN
+else
+  "$K/scripts/config" --file "$O/.config" -e LTO_NONE -d LTO_CLANG_THIN
+fi
+if [ "$FLUX_SLAB_HARDENED" = "y" ]; then
+  "$K/scripts/config" --file "$O/.config" -e SLAB_FREELIST_HARDENED
+else
+  "$K/scripts/config" --file "$O/.config" -d SLAB_FREELIST_HARDENED
+fi
+"$K/scripts/config" --file "$O/.config" -d MODULE_SIG_PROTECT -e MEDIATEK_ERRATUM_690001 -e MTK_SERROR_HOOK -e MTK_ORIGIN_CHANGE -d MTK_WIFI_PRODUCT -e MTK_GZ_IDLE \
+  -d UBSAN -d UBSAN_TRAP -d UBSAN_SANITIZE_ALL -d KASAN -d KASAN_HW_TAGS -d KASAN_VMALLOC -d DEBUG_OBJECTS -d DEBUG_OBJECTS_TIMERS -d DEBUG_PREEMPT -d DEBUG_ATOMIC_SLEEP -d DEBUG_KMEMLEAK -d MTK_PANIC_ON_WARN
 make "${A[@]}" olddefconfig >> "$O/config.log" 2>&1
 fi
 start=$(date +%s)

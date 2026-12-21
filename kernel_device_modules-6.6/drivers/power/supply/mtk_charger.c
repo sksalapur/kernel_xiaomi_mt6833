@@ -1182,6 +1182,34 @@ static ssize_t High_voltage_chg_enable_show(struct device *dev,
 
 static DEVICE_ATTR_RO(High_voltage_chg_enable);
 
+static ssize_t fast_charge_show(struct device *dev,
+				struct device_attribute *attr, char *buf)
+{
+	struct mtk_charger *pinfo = dev->driver_data;
+
+	return sysfs_emit(buf, "%d\n", pinfo->enable_hv_charging ? 1 : 0);
+}
+
+static ssize_t fast_charge_store(struct device *dev,
+				 struct device_attribute *attr,
+				 const char *buf, size_t count)
+{
+	struct mtk_charger *pinfo = dev->driver_data;
+	bool en;
+	int ret;
+
+	ret = kstrtobool(buf, &en);
+	if (ret)
+		return ret;
+
+	pinfo->enable_hv_charging = en;
+	chr_err("%s: fast_charge = %d\n", __func__, en);
+	_wake_up_charger(pinfo);
+	return count;
+}
+
+static DEVICE_ATTR_RW(fast_charge);
+
 static ssize_t Rust_detect_show(struct device *dev,
 				 struct device_attribute *attr, char *buf)
 {
@@ -3423,6 +3451,10 @@ static int mtk_charger_setup_files(struct platform_device *pdev)
 		goto _out;
 
 	ret = device_create_file(&(pdev->dev), &dev_attr_High_voltage_chg_enable);
+	if (ret)
+		goto _out;
+
+	ret = device_create_file(&(pdev->dev), &dev_attr_fast_charge);
 	if (ret)
 		goto _out;
 
