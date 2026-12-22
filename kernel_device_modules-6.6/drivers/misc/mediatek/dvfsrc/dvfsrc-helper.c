@@ -61,6 +61,7 @@ static void dvfsrc_setup_opp_table(struct mtk_dvfsrc *dvfsrc)
 	int i;
 	struct dvfsrc_opp *opp;
 	struct arm_smccc_res ares;
+	static const u32 mt6833_vopp_uv[4] = { 550000, 600000, 650000, 725000 };
 
 	for (i = 0; i < dvfsrc->opp_desc->num_vcore_opp; i++) {
 		arm_smccc_smc(MTK_SIP_VCOREFS_CONTROL,
@@ -70,6 +71,9 @@ static void dvfsrc_setup_opp_table(struct mtk_dvfsrc *dvfsrc)
 
 		if (!ares.a0)
 			dvfsrc->vopp_uv_tlb[i] = ares.a1;
+		else if (dvfsrc->dvd->version == 0x6833 &&
+			 i < ARRAY_SIZE(mt6833_vopp_uv))
+			dvfsrc->vopp_uv_tlb[i] = mt6833_vopp_uv[i];
 	}
 
 	for (i = 0; i < dvfsrc->opp_desc->num_dram_opp; i++) {
@@ -80,6 +84,14 @@ static void dvfsrc_setup_opp_table(struct mtk_dvfsrc *dvfsrc)
 
 		if (!ares.a0)
 			dvfsrc->dopp_kbps_tlb[i] = ares.a1;
+#if IS_ENABLED(CONFIG_MTK_DRAMC)
+		else if (dvfsrc->dvd->version == 0x6833) {
+			int mhz = mtk_dramc_get_steps_freq(
+				dvfsrc->opp_desc->num_dram_opp - 1 - i);
+			if (mhz > 0)
+				dvfsrc->dopp_kbps_tlb[i] = (u32)mhz * 1000;
+		}
+#endif
 	}
 
 	for (i = 0; i < dvfsrc->opp_desc->num_vcore_opp; i++)
@@ -241,7 +253,15 @@ static int mtk_dvfsrc_opp_setting(struct mtk_dvfsrc *dvfsrc)
 
 	if (!ares.a0)
 		dvfsrc->opp_type = ares.a1;
-	else {
+	else if (ares.a0 == (unsigned long)SMCCC_RET_NOT_SUPPORTED &&
+		 dvfsrc->dvd->version == 0x6833) {
+		/* Legacy ATF (e.g. camellia) exposes 0x226 SPM vcorefs only. */
+		dev_info(dvfsrc->dev,
+			"legacy ATF: using default MT6833 opp_type=0, fw_type=0\n");
+		dvfsrc->opp_type = 0;
+		dvfsrc->fw_type = 0;
+		goto setup_opp;
+	} else {
 		dev_info(dvfsrc->dev, "get opp type fails\n");
 		return ares.a0;
 	}
@@ -252,11 +272,15 @@ static int mtk_dvfsrc_opp_setting(struct mtk_dvfsrc *dvfsrc)
 
 	if (!ares.a0)
 		dvfsrc->fw_type = ares.a1;
-	else {
+	else if (ares.a0 == (unsigned long)SMCCC_RET_NOT_SUPPORTED &&
+		 dvfsrc->dvd->version == 0x6833) {
+		dvfsrc->fw_type = 0;
+	} else {
 		dev_info(dvfsrc->dev, "get fw type fails\n");
 		return ares.a0;
 	}
 
+setup_opp:
 	if (dvfsrc->opp_type > dvfsrc->dvd->num_opp_desc)
 		return -EINVAL;
 
