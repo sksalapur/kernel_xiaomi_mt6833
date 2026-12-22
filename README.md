@@ -2,7 +2,65 @@
 
 Linux **`6.6.30`** (`android15-6.6` GKI) kernel tree for **Redmi Note 10 5G / Redmi Note 10T 5G / POCO M3 Pro 5G** (`camellia` / `camellian`, MediaTek Dimensity 700 / `MT6833`).
 
-> **Upstream Provenance:** This repository is a **transparent downstream fork** of **[SantiPT007/kernel_xiaomi_mt6833](https://github.com/SantiPT007/kernel_xiaomi_mt6833)** (`camellia-6.6`, base tag `camellia-6.6-r2.0`, commit `12ed2c55f`), preserving full git commit history and original author attribution. All core 6.6 GKI bring-up and MT6833 driver fixes belong to **SantiPT007** and upstream contributors (see [Credits](#credits)); this fork carries only targeted downstream fixes for **VoltageOS 17**, **Clang 18–20 (`clang-r547379`)** compatibility, and **recovery touchscreen support** across all panel variants.
+> **Upstream Provenance:** This repository is a **transparent downstream fork** of **[SantiPT007/kernel_xiaomi_mt6833](https://github.com/SantiPT007/kernel_xiaomi_mt6833)** (`camellia-6.6`, base tag `camellia-6.6-r2.0`, commit `12ed2c55f`), preserving full git commit history and original author attribution. All core 6.6 GKI bring-up and MT6833 driver fixes belong to **SantiPT007** and upstream contributors (see [Credits](#credits)); this fork carries targeted downstream fixes for **VoltageOS 17**, **Clang 18–20 (`clang-r547379`)** compatibility, **recovery touchscreen support**, and the **`FLUX`** production configuration (`6.6.30-Flux` / `6.6.30-Flux-KSU`).
+
+---
+
+## Why Upgrade from Linux 4.14 to `FLUX` 6.6? (Plain-English Summary)
+
+Moving from the original **Linux 4.14** kernel (launched in 2017) to **`FLUX` (Linux 6.6)** isn't just a higher version number — almost every part of how your phone schedules apps, manages RAM, renders graphics, and handles mobile data is modernized:
+
+- **Noticeably smoother everyday scrolling & animations:** The new Linux 6.6 **EEVDF** scheduler, faster timer tick (`300 Hz` vs `250 Hz`), MediaTek **`sugov_ext`**, and live **ADPF (`AdpfMtkBridge`)** let Android raise CPU speed specifically for the app/UI thread you're touching before a frame drops — then drop back down when idle.
+- **Big jump in graphics driver maturity (`Mali r32p1` → `r49p1`):** Your Mali-G57 MC2 GPU gets a 17-release newer Valhall driver (`mali_kbase_mt6833_r49.ko`), improving rendering stability, Vulkan compatibility, and frame pacing.
+- **Better multitasking on 6 GB RAM:** **MGLRU** smarter memory reclamation plus **two-stage ZRAM compression** (`lz4` for instant speed, `zstd` to shrink idle background apps harder) keeps more apps alive in memory without stuttering.
+- **Snappier 5G / Wi-Fi & lower latency:** Defaults to Google's **BBR** congestion control and **FQ** packet pacing (with `CAKE` available), plus native **WireGuard**, cutting lag spikes on cellular/Wi-Fi.
+- **Modern storage, security & power features:** Native **exFAT** and compressed **F2FS/EROFS**, **`io_uring`**, hardware **ARMv8 LSE atomics**, **kCFI / BTI / Shadow Call Stack / MTE** hardening, **Charging Control** (`charge_enabled` bypass & `fast_charge`), and working **`dvfsrc_req_ddr_opp`** DRAM bandwidth scaling on camellia's legacy firmware.
+- **Leaner production build:** Factory `userdebug` debuggers/sanitizers (`UBSAN`, `KASAN`, `DEBUG_KMEMLEAK`, subsystem loggers) are stripped while preserving crash diagnostics (`pstore`/`ramoops`, `logcat`, `dmesg`, `/proc/config.gz`, `KALLSYMS_ALL`).
+
+### 6.6 `FLUX` vs. Legacy 4.14 (`camellian_gl_defconfig`)
+
+| Area | Legacy `4.14.357` (`-perf`) | **`FLUX` `6.6.30` (`-Flux`)** | What You Feel |
+| --- | --- | --- | --- |
+| **Scheduler & Boost** | CFS + `SCHED_HMP` + `schedtune` | **EEVDF** (`750µs` slice) + **`uclamp`** (`/dev/cpuctl`) + `MTK_SCHED_VIP_TASK` + **`AdpfMtkBridge`** | Less stutter when scrolling, switching apps, or opening Quick Settings |
+| **Timer Resolution** | `250 Hz` | **`300 Hz`** | More responsive touch-to-frame scheduling |
+| **GPU Driver** | Mali Valhall `r32p1` | Mali Valhall **`r49p1`** | Fewer GPU stalls, newer Vulkan/OpenGL fixes |
+| **RAM & ZRAM** | Classic LRU + single-algo `zram` | **MGLRU** (`0x0001`) + **`zsmalloc` + `lz4` / idle `zstd`** multi-comp + writeback | Better background app retention on 6 GB RAM |
+| **5G / Wi-Fi Stack** | `cubic` + `pfifo_fast` | **`BBR`** default + **`FQ`** pacing + `CAKE` + **WireGuard** | Smoother browsing/streaming & lower ping spikes |
+| **Storage & FS** | Basic `f2fs` / `erofs` | `erofs` (`ZIP` + `HIPRI`), `f2fs` compression, native **`exFAT`**, `io_uring`, `BFQ`/`Kyber` | Faster app loads & modern USB/SD support |
+| **Security & Atomics** | `LTO_CLANG`, no `CFI`/`BTI`/`MTE` | **`CFI_CLANG`**, `SHADOW_CALL_STACK`, `ARM64_LSE_ATOMICS`, `BTI`, `PAN`, `PTR_AUTH`, `MTE`, `RCU_BOOST`, `KALLSYMS_ALL` | Stronger exploit resistance + faster atomic ops |
+| **Charging & Recovery** | 4.14 `battery` path, no `fastbootd` | `battery-manager` `charge_enabled` + `charger` `fast_charge` + **`fastbootd`** + fixed `dvfsrc-helper` | Working Charging Control, safe `fastbootd`, active DRAM opp requests |
+
+### Measured Results on Device (`M2103K19I`, VoltageOS 6.4)
+
+> Apples-to-apples SystemUI `gfxinfo` runs were measured on **slot `_a`** (`1,752` vs `1,715` frames) comparing MediaTek's factory `6.6.30-4k` (`userdebug.config`, `272` modules) against **`FLUX-base` (`6.6.30-Flux`, `276` modules)** — *so the real gain over older `4.14` builds is even larger due to the architectural upgrades above*.
+
+| Metric | Baseline `6.6.30-4k` | **`FLUX-base` (`6.6.30-Flux`)** | Improvement |
+| --- | --- | --- | --- |
+| Uncompressed `Image` / `Image.gz` | `31M` / `13M` | **`29M` / `12M`** (`-1.4 MB` / `-923 KB`) | **-4.5% / -6.9% smaller** |
+| **SystemUI Janky frames** | `276` (**`15.75%`**) | `89` (**`5.19%`**) | **-67.0% (3.0× fewer)** |
+| **SystemUI Janky frames (legacy)** | `638` (`36.42%`) | `257` (`14.99%`) | **-58.8% (2.4× fewer)** |
+| Frame time **p50 / p90 / p95 / p99** | `14ms / 38ms / 57ms / 97ms` | **`10ms / 31ms / 34ms / 81ms`** | **-28.6% p50 / -40.4% p95** |
+| Missed Vsync | `63` | **`32`** | **-49.2%** |
+| Slow UI thread | `221` | **`66`** | **-70.1%** |
+| Slow draw commands | `176` | **`43`** | **-75.6%** |
+| GPU `4950ms` fence timeouts | `102` | **`52`** *(down to `18` post-flash)* | **-49.0% (up to -82.4%)** |
+| Settings cold launch (`am start -W`) | `497ms` | **`431–475ms`** (avg `453–454ms`) | **~9% faster** |
+| Crashes / ANRs | `0` | **`0`** | Clean |
+
+> **Full end-to-end verification (VoltageOS 6.4 `20261222-0746`, `Enforcing`):** `0` `dvfsrc_req_ddr_opp fd: -1` errors, `0` `sched_setattr` / `setsched` / `sys_nice` errors (`hal_power_default` `mlstrustedsubject`), `0` `LineageHealth` charging control errors, `0` `hal_health_default` AVCs, `0` `/dev/stune` errors (real `/dev/cpuctl/*` `uclamp` active with `top-app/cpu.uclamp.min` ramping `40.00 ↔ 0.00`), and `AdpfMtkBridge` verified live.
+
+---
+
+## Root Options (`FLUX-base` vs. `FLUX-KSU`)
+
+| Option | How to Install | Best For |
+| --- | --- | --- |
+| **`FLUX-base`** (default in ROM) | Included in VoltageOS 6.4 ROM zip (or `FLUX-camellia-6.6-base-AnyKernel3.zip`) | Unrooted users, **Magisk**, or **APatch** (`CONFIG_KALLSYMS_ALL=y` enabled — patch `boot.img` directly) |
+| **`FLUX-KSU`** (opt-in root) | Flash **`FLUX-camellia-6.6-ksu-AnyKernel3.zip`** in recovery (after being on a `FLUX` 6.6 ROM) + install **official KernelSU Manager (`me.weishu.kernelsu` v3.3.2)** | Native kernel-level root using unmodified upstream `tiann/KernelSU` (`v3.3.2-9-gdc48a9d7`) |
+
+> **Important rooting notes:**
+> - **Do NOT patch `boot.img` using KernelSU, KernelSU-Next, or ReSukiSU Manager apps.** `6.6.30-Flux` is a custom non-GKI kernel with `CONFIG_MODVERSIONS=y` and MTK modules; GKI images will not boot and prebuilt LKM modules will fail vermagic checks.
+> - Inside official **KernelSU Manager (`v3.3.2`)**, you may see an informational notice stating *"Starting from v3.0.0, the GKI work mode will be used only in testing environments..."*. **This is harmless** — upstream simply stopped shipping prebuilt GKI images; `FLUX-KSU` is compiled directly from source against `kernel_camellia_6.6` and works cleanly (`uid=0`).
 
 ---
 
@@ -41,10 +99,12 @@ Linux **`6.6.30`** (`android15-6.6` GKI) kernel tree for **Redmi Note 10 5G / Re
   - **Two Variants:** **`FLUX-base`** (`-Flux`, unrooted default) and **`FLUX-KSU`** (`-Flux-KSU`, opt-in upstream [`tiann/KernelSU`](https://github.com/tiann/KernelSU) `v3.3.2-9-gdc48a9d7`, `CONFIG_KSU_DEBUG=n`, wired dynamically via `FLUX_VARIANT=ksu` so `drivers/kernelsu` stays untracked).
   - **Compile fix:** Guards unused `refill_order_callback` in `mtk_dmabuf_monitor.c` when `CONFIG_MTK_IOMMU_DEBUG` is disabled.
 
-### Verified `FLUX-base` Metrics vs. Baseline `6.6.30-4k` (VoltageOS 17 `M2103K19I`)
-- Kernel size: `Image` `31M` → **`29M`** (`29,673,984 B`), `Image.gz` `13M` → **`12M`** (`12,503,942 B`, `-6.9%`)
-- SystemUI `gfxinfo` (`1,752` vs `1,715` frames): Janky frames **`15.75%` → `5.19%`**, legacy **`36.42%` → `14.99%`**, p50 **`14ms` → `10ms`**, p95 **`57ms` → `34ms`**, Missed Vsync **`63` → `32`**, Slow UI **`221` → `66`**, Slow draw **`176` → `43`**, GPU `4950ms` stalls **`102` → `52`**
-- Runtime: `bbr`/`fq`, `HZ=300`, `sugov_ext` + `scheduler`/`powerhal_cpu_ctrl`/`mtk_ioctl_powerhal`, `LRU_GEN=0x0001`, `fast_charge` & `charge_enabled` (`sysfs_charge_control`), `/proc/perfmgr_powerhal/ioctl_powerhal_adpf`, `0` crashes.
+- **`23b5d69a5` — `dvfsrc: add MT6833 legacy ATF fallback for opp/fw type and OPP table`**
+  - Root cause confirmed on `M2103K19I`: camellia's legacy ATF exposes only `0x226` SPM vcorefs (`MTK_SIP_VCOREFS_CONTROL` returns `-1`), causing `mtk-dvfsrc-helper` to abort at `get opp type fails` and leaving `/sys/kernel/helio-dvfsrc/dvfsrc_req_ddr_opp` absent (`libperfmgr` `fd: -1` spam every 500 ms).
+  - Adds an MT6833-scoped `SMCCC_RET_NOT_SUPPORTED` fallback (`opp_type=0`, `fw_type=0`, stock `vopp_uv = {550000, 600000, 650000, 725000}`, and `mtk_dramc_get_steps_freq()` for all 8 LPDDR4X steps `400–4266` Mbps).
+  - Verified live: `probe of 10012000.dvfsrc:dvfsrc-helper returned 0 after 1515 usecs`, writing `0` → `SW_BW_0~6 = 102` (10.2 GB/s peak), writing `8` → `0`, and **`0` `dvfsrc_req_ddr_opp fd: -1` errors** in `logcat`.
+
+*(See the [plain-English comparison & verified metrics table](#measured-results-on-device-m2103k19i-voltageos-64) at the top of this README.)*
 
 ---
 
@@ -62,7 +122,7 @@ Outputs are written under `out/kernel/`:
 
 ### Packaging (`boot.img` / AnyKernel3) Gotchas
 1. **Use `fdtoverlay` (NOT AOSP `ufdt_apply_overlay`):** Build and use `out/kernel/scripts/dtc/dtc` + `out/kernel/scripts/dtc/fdtoverlay` when merging `mt6833.dtb` and `camellia.dtbo`. `ufdt_apply_overlay` drops root-level overlay nodes (`mt_charger`, `xiaomi_touch`, `disp_leds`, `soter-shared-mem`).
-2. **Stage all 272 canonical modules:** Use [`camellia/ramdisk-modules.txt`](camellia/ramdisk-modules.txt) (`272` modules, including `mali_kbase_mt6833_r49.ko`, `mtu3.ko`, `pwm-mtk-disp.ko`, `xhci-mtk-hcd-v2.ko`, `mt635x-auxadc.ko`, `musb_boost.ko`, `usb_boost.ko`, `mtk-dvfsrc-helper.ko`, `gzvm.ko`). Note that `camellia/tools/select-ramdisk-modules.py` omits those 9 modules on current DTBs.
+2. **Stage all 276 canonical modules:** Use [`camellia/ramdisk-modules.txt`](camellia/ramdisk-modules.txt) (`276` modules — upstream's `272` including `mali_kbase_mt6833_r49.ko`, `mtu3.ko`, `pwm-mtk-disp.ko`, `xhci-mtk-hcd-v2.ko`, `mt635x-auxadc.ko`, `musb_boost.ko`, `usb_boost.ko`, `mtk-dvfsrc-helper.ko`, `gzvm.ko`, plus `FLUX`'s `cpufreq_sugov_ext.ko`, `scheduler.ko`, `powerhal_cpu_ctrl.ko`, and `mtk_ioctl_powerhal.ko`). Note that `camellia/tools/select-ramdisk-modules.py` omits several of these on current DTBs.
 3. **Recovery touch firmware in ramdisk:** Bundle all 5 panel touch firmwares under `/lib/firmware/` in the ramdisk / AnyKernel3 module overlay so touch works in recovery before `/vendor` mounts:
    - `focaltech_ts_fw_tianma.bin`
    - `nt36672c_tm_01_ts_fw.bin`
@@ -73,7 +133,7 @@ Outputs are written under `out/kernel/`:
 ### Known Compatibility Caveats
 - **VINTF Kernel Version Warning:** ROM trees with `target-level="7"` (`compatibility_matrix.7.xml`) do not list `<kernel version="6.6">`, causing an *"There's an internal problem with your device"* boot dialog until the device manifest / framework compatibility matrix is updated (`202404+`).
 - **Charging (`mt-tcpc,disable-pe`):** Upstream DT sets `mt-tcpc,disable-pe;` under `mt6360_typec` (`camellia.dts`), favoring QC2 `9V` over USB-PD negotiation (`5V` on PD-only bricks).
-- **Rooting:** `gki_defconfig` enables `CONFIG_CFI_CLANG=y` alongside `CONFIG_KALLSYMS_ALL=y`; upstream recommends `SukiSU-Ultra` over unpatched LKM hooks sensitive to kCFI.
+- **Rooting:** `gki_defconfig` enables `CONFIG_CFI_CLANG=y` alongside `CONFIG_KALLSYMS_ALL=y`. Use **Magisk / APatch** on `FLUX-base` `boot.img`, or flash the standalone **`FLUX-KSU`** AnyKernel3 zip (official `tiann/KernelSU` `v3.3.2`). Do not patch `boot.img` using KernelSU/KSU-Next/ReSukiSU Manager apps (non-GKI kernel).
 
 ---
 
@@ -113,7 +173,6 @@ All credit for bringing Linux 6.6 (`android15-6.6`) to `camellia` belongs to ups
 - **Google (AOSP `android15-6.6`), Linux Kernel, MediaTek & Xiaomi MiCode** — Base GKI `6.6.30` kernel, MediaTek `kernel_device_modules-6.6`, Mali Avalon `r49p1`, connectivity drivers, and stock Xiaomi peripheral drivers.
 - **[osm0sis](https://github.com/osm0sis)** — [AnyKernel3](https://github.com/osm0sis/AnyKernel3) installer framework used for recovery-flashable kernel packages.
 - **[tiann & KernelSU contributors](https://github.com/tiann/KernelSU)** — Official upstream KernelSU (`v3.3.2`) integrated optionally in the `FLUX-KSU` build variant (`FLUX_VARIANT=ksu`).
-- **[sksalapur](https://github.com/sksalapur)** — Downstream additions in this fork: recovery touch port (`c4f935356`), Clang `18–20` `__counted_by`/`UBSAN_TRAP` fix (`7781ec18e`), `gen4m` STA/SAP/regulatory fixes (`c6666882b`), and the `FLUX` (`6.6.30-Flux` / `6.6.30-Flux-KSU`) config, charging control, EAS/ADPF safety fixes, and VoltageOS 17 packaging & metrics.
 
 ---
 
