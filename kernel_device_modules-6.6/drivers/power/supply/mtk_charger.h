@@ -268,6 +268,17 @@ struct charger_custom_data {
 	int camellia_jeita_t0_to_t1_cc;
 	int camellia_jeita_below_t0_cc;
 
+	/* sw FFC cycle-count CV step-down (4.14 parity) */
+	bool enable_sw_ffc;
+	int ffc_cv_1;
+	int ffc_cv_2;
+	int ffc_cv_3;
+	int ffc_cv_4;
+	int chg_cycle_count_level1;
+	int chg_cycle_count_level2;
+	int chg_cycle_count_level3;
+	int chg_cycle_count_level4;
+
 	/* battery temperature protection */
 	int mtk_temperature_recharge_support;
 	int max_charge_temp;

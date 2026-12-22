@@ -211,8 +211,12 @@ static int dump_i2c_reg(struct ti_lmu_bl_chip *chip)
 
 int ti_hbm_set(enum backlight_hbm_mode hbm_mode)
 {
-	struct regmap *regmap = bl_chip->lmu->regmap;
+	struct regmap *regmap;
 	int value = 0;
+
+	if (!bl_chip || !bl_chip->lmu)
+		return -ENODEV;
+	regmap = bl_chip->lmu->regmap;
 
 	pr_err("[bkl] %s enter\n", __func__);
 	regmap_read(regmap, 0x18, &value);
@@ -380,11 +384,11 @@ static int ti_lmu_backlight_update_brightness_register(struct ti_lmu_bl *lmu_bl,
 					 brightness);
 		if (ret)
 			return ret;
-		pr_err("[bkl][after]11bit %s brightness = %d\n", __func__, brightness);
+		pr_debug("[bkl][after]11bit %s brightness = %d\n", __func__, brightness);
 		val = (brightness >> LMU_BACKLIGHT_11BIT_MSB_SHIFT) & 0xFF;
 	} else {
 		val = brightness & 0xFF;
-		pr_err("[bkl]8bit %s val = %d\n", __func__, val);
+		pr_debug("[bkl]8bit %s val = %d\n", __func__, val);
 	}
 
 	reg = reginfo->brightness_msb[lmu_bl->bank_id];
@@ -414,7 +418,7 @@ static int ti_lmu_backlight_set_brightness(int brightness)
 
 int lm3697_set_brightness(int brightness)
 {
-	printk(KERN_INFO "[bkl][before]%s brightness = %d\n", __func__, brightness);
+	pr_debug("[bkl][before]%s brightness = %d\n", __func__, brightness);
 	//return ti_lmu_backlight_update_brightness_register(bl_chip->lmu_bl, brightness);
 	mutex_lock(&lm3697_pending_lock);
 	if (!bl_chip || !bl_chip->lmu_bl) {
@@ -1105,11 +1109,14 @@ static int ti_lmu_backlight_remove(struct platform_device *pdev)
 	struct ti_lmu_bl_chip *chip = platform_get_drvdata(pdev);
 
 	if (bl_chip == chip) {
-		camellia_hbm_remove(ti_hbm_dev, &dev_attr_mtk_fb_hbm);
-		ti_hbm_dev = NULL;
+		struct device *hbm_dev;
+
 		mutex_lock(&lm3697_pending_lock);
+		hbm_dev = ti_hbm_dev;
+		ti_hbm_dev = NULL;
 		bl_chip = NULL;
 		mutex_unlock(&lm3697_pending_lock);
+		camellia_hbm_remove(hbm_dev, &dev_attr_mtk_fb_hbm);
 	}
 	if (chip->cfg->fault_monitor_used)
 		blocking_notifier_chain_unregister(&chip->lmu->notifier,

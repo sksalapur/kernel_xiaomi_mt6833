@@ -1200,6 +1200,11 @@ static int bs_psy_get_property(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_COUNTER:
 
+		if (bm->gm1 != NULL && !bm->gm1->bat_plug_out &&
+		    bm->gm1->algo.quse_tb1 > 0) {
+			val->intval = bs_data->bat_capacity * bm->gm1->algo.quse_tb1;
+			break;
+		}
 		if (bm->gm1 != NULL)
 			if(!bm->gm1->bat_plug_out)
 				qmax += bm_update_psy_property(bm->gm1, QMAX_DESIGN);
@@ -1457,20 +1462,29 @@ static void mtk_battery_external_power_changed(struct power_supply *psy)
 	bm->chr_type = cur_chr_type;
 }
 
-static bool camellia_charge_enabled = true;
+extern int mtk_charger_set_cmd_discharging(bool dis);
+extern int mtk_charger_get_cmd_discharging(void);
 
 static ssize_t charge_enabled_show(struct device *dev,
 				   struct device_attribute *attr, char *buf)
 {
-	return sysfs_emit(buf, "%d\n", camellia_charge_enabled ? 1 : 0);
+	int (*get_dis)(void) = symbol_get(mtk_charger_get_cmd_discharging);
+	int dis = -ENODEV;
+
+	if (get_dis) {
+		dis = get_dis();
+		symbol_put(mtk_charger_get_cmd_discharging);
+	}
+	if (dis < 0)
+		return sysfs_emit(buf, "1\n");
+	return sysfs_emit(buf, "%d\n", dis ? 0 : 1);
 }
 
 static ssize_t charge_enabled_store(struct device *dev,
 				    struct device_attribute *attr,
 				    const char *buf, size_t count)
 {
-	struct power_supply *chg_psy;
-	union power_supply_propval val;
+	int (*set_dis)(bool);
 	bool en;
 	int ret;
 
@@ -1478,19 +1492,16 @@ static ssize_t charge_enabled_store(struct device *dev,
 	if (ret)
 		return ret;
 
-	chg_psy = power_supply_get_by_name("mtk-master-charger");
-	if (!chg_psy)
+	set_dis = symbol_get(mtk_charger_set_cmd_discharging);
+	if (!set_dis)
 		return -ENODEV;
 
-	/* force_disable_pp: 1 disables charging (bypass), 0 re-enables */
-	val.intval = en ? 0 : 1;
-	ret = power_supply_set_property(chg_psy,
-		POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT_MAX, &val);
-	power_supply_put(chg_psy);
+	/* True VBUS bypass: CHG_EN=0 with FSLP=0 via cmd_discharging */
+	ret = set_dis(!en);
+	symbol_put(mtk_charger_set_cmd_discharging);
 	if (ret)
 		return ret;
 
-	camellia_charge_enabled = en;
 	return count;
 }
 

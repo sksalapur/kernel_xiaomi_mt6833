@@ -323,6 +323,7 @@ struct mt6360_chg_info {
 	struct work_struct chgdet_work;
 	struct delayed_work hvdcp_work;
 	bool hvdcp;
+	atomic_t hvdcp_disable;
 	/* power supply */
 	struct power_supply_desc psy_desc;
 
@@ -889,7 +890,10 @@ static int mt6360_chgdet_post_process(struct mt6360_chg_info *mci)
 			  "%s: Charger Type: STANDARD_CHARGER\n", __func__);
 		mci->psy_desc.type = POWER_SUPPLY_TYPE_USB_DCP;
 		mci->psy_usb_type = POWER_SUPPLY_USB_TYPE_DCP;
-		schedule_delayed_work(&mci->hvdcp_work, msecs_to_jiffies(1500));
+		if (!atomic_read(&mci->hvdcp_disable) && !mci->hvdcp &&
+		    !delayed_work_pending(&mci->hvdcp_work))
+			schedule_delayed_work(&mci->hvdcp_work,
+					      msecs_to_jiffies(1500));
 		break;
 	}
 out:
@@ -916,11 +920,16 @@ static void mt6360_hvdcp_work_handler(struct work_struct *work)
 	int i, vbus = 0;
 
 	mutex_lock(&mci->chgdet_lock);
-	if (!mci->attach || mci->psy_desc.type != POWER_SUPPLY_TYPE_USB_DCP)
+	if (!mci->attach || mci->psy_desc.type != POWER_SUPPLY_TYPE_USB_DCP ||
+	    atomic_read(&mci->hvdcp_disable))
 		goto out;
 	regmap_write(mci->regmap, MT6360_PMU_DPDM_CTRL, MT6360_DPDM_QC2_9V);
+	mutex_unlock(&mci->chgdet_lock);
+
 	msleep(300);
 	for (i = 0; i < 3; i++) {
+		if (!READ_ONCE(mci->attach) || atomic_read(&mci->hvdcp_disable))
+			break;
 		if (iio_read_channel_processed(mci->channels[MT6360_ADC_VBUSDIV5],
 					       &vbus) < 0)
 			vbus = 0;
@@ -929,13 +938,24 @@ static void mt6360_hvdcp_work_handler(struct work_struct *work)
 			break;
 		msleep(30);
 	}
-	if (vbus > 7200000) {
+
+	mutex_lock(&mci->chgdet_lock);
+	if (!mci->attach || mci->psy_desc.type != POWER_SUPPLY_TYPE_USB_DCP)
+		goto out;
+	if (atomic_read(&mci->hvdcp_disable)) {
+		mci->hvdcp = false;
+		regmap_write(mci->regmap, MT6360_PMU_DPDM_CTRL, MT6360_DPDM_DCP);
+		dev_info(mci->dev, "%s: HVDCP disabled, fallback to DCP\n", __func__);
+	} else if (vbus > 7200000) {
 		mci->hvdcp = true;
 		dev_info(mci->dev, "%s: QC2 9V\n", __func__);
 	} else if (vbus < 3000000) {
+		mci->hvdcp = false;
 		regmap_write(mci->regmap, MT6360_PMU_DPDM_CTRL, 0);
+		__mt6360_enable_usbchgen(mci, false);
 		dev_info(mci->dev, "%s: no vbus, plug out\n", __func__);
 	} else {
+		mci->hvdcp = false;
 		regmap_write(mci->regmap, MT6360_PMU_DPDM_CTRL, MT6360_DPDM_DCP);
 		dev_info(mci->dev, "%s: no QC2, DCP\n", __func__);
 	}
@@ -943,6 +963,40 @@ static void mt6360_hvdcp_work_handler(struct work_struct *work)
 out:
 	mutex_unlock(&mci->chgdet_lock);
 }
+
+static struct mt6360_chg_info *g_mt6360_mci;
+static DEFINE_MUTEX(g_mt6360_mci_lock);
+
+int mt6360_set_hvdcp_disable(bool disable)
+{
+	struct mt6360_chg_info *mci;
+
+	mutex_lock(&g_mt6360_mci_lock);
+	mci = g_mt6360_mci;
+	if (!mci) {
+		mutex_unlock(&g_mt6360_mci_lock);
+		return -ENODEV;
+	}
+	atomic_set(&mci->hvdcp_disable, disable ? 1 : 0);
+	if (disable) {
+		cancel_delayed_work(&mci->hvdcp_work);
+		mutex_lock(&mci->chgdet_lock);
+		if (mci->hvdcp) {
+			mci->hvdcp = false;
+			regmap_write(mci->regmap, MT6360_PMU_DPDM_CTRL,
+				     MT6360_DPDM_DCP);
+			power_supply_changed(mci->psy);
+		}
+		mutex_unlock(&mci->chgdet_lock);
+	} else if (READ_ONCE(mci->attach) &&
+		   mci->psy_desc.type == POWER_SUPPLY_TYPE_USB_DCP &&
+		   !mci->hvdcp && !delayed_work_pending(&mci->hvdcp_work)) {
+		schedule_delayed_work(&mci->hvdcp_work, msecs_to_jiffies(200));
+	}
+	mutex_unlock(&g_mt6360_mci_lock);
+	return 0;
+}
+EXPORT_SYMBOL_GPL(mt6360_set_hvdcp_disable);
 
 
 static const u32 mt6360_vinovp_list[] = {
@@ -3252,11 +3306,15 @@ static int mt6360_pmu_chg_probe(struct platform_device *pdev)
 	atomic_set(&mci->pe_complete, 0);
 	atomic_set(&mci->mivr_cnt, 0);
 	atomic_set(&mci->tcpc_attach, 0);
+	atomic_set(&mci->hvdcp_disable, 0);
 	init_waitqueue_head(&mci->mivr_wq);
 	INIT_DELAYED_WORK(&mci->hvdcp_work, mt6360_hvdcp_work_handler);
 	if (!IS_ENABLED(CONFIG_TCPC_CLASS) && pdata->bc12_sel == 0)
 		INIT_WORK(&mci->chgdet_work, mt6360_chgdet_work_handler);
 	platform_set_drvdata(pdev, mci);
+	mutex_lock(&g_mt6360_mci_lock);
+	g_mt6360_mci = mci;
+	mutex_unlock(&g_mt6360_mci_lock);
 
 	/* get parent regmap */
 	mci->regmap = dev_get_regmap(pdev->dev.parent, NULL);
@@ -3386,6 +3444,10 @@ static int mt6360_pmu_chg_remove(struct platform_device *pdev)
 	struct mt6360_chg_info *mci = platform_get_drvdata(pdev);
 
 	dev_dbg(mci->dev, "%s\n", __func__);
+	mutex_lock(&g_mt6360_mci_lock);
+	if (g_mt6360_mci == mci)
+		g_mt6360_mci = NULL;
+	mutex_unlock(&g_mt6360_mci_lock);
 	cancel_delayed_work_sync(&mci->hvdcp_work);
 	flush_workqueue(mci->pe_wq);
 	destroy_workqueue(mci->pe_wq);

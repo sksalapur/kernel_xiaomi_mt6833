@@ -281,6 +281,11 @@ static int fpc1022_platform_probe(struct platform_device *pldev)
 		return PTR_ERR(fpc1022->st_rst_l);
 	}
 	fpc1022_get_irqNum(fpc1022);
+	if (fpc1022->irq_num <= 0 || fpc1022->irq_gpio < 0) {
+		dev_err(dev, "invalid irq info (num=%d gpio=%d)\n",
+			fpc1022->irq_num, fpc1022->irq_gpio);
+		return -EINVAL;
+	}
 
 	ret = of_property_read_u32(np, "fpc,event-type", &val);
 	fpc1022->event_type = ret < 0 ? EV_MSC : val;
@@ -337,7 +342,10 @@ static int fpc1022_platform_probe(struct platform_device *pldev)
 	dev_info(dev, "requested irq %d\n", fpc1022->irq_num);
 
 	/* Request that the interrupt should be wakeable */
-	enable_irq_wake(fpc1022->irq_num);
+	ret = enable_irq_wake(fpc1022->irq_num);
+	if (ret)
+		dev_warn(dev, "could not enable irq wake for %d: %d\n",
+			 fpc1022->irq_num, ret);
 
 	ret = sysfs_create_group(&dev->kobj, &attribute_group);
 	if (ret) {
@@ -456,16 +464,18 @@ int fpc1022_init(void)
 	}
 
 	if (!spi_fingerprint) {
-		pr_notice("%s spi device is NULL, cannot spi transfer\n", __func__);
-	} else {
-		if (check_hwid(spi_fingerprint) < 0) {
-			pr_notice("%s get chipid fail, now exit\n", __func__);
-			return -ENODEV;
-		}
-		fpc1022_fp_exist = true;
-		memcpy(&uuid_fp, &uuid_ta_fpc, sizeof(struct TEEC_UUID));
-		pr_info("%s, detected sensor\n", __func__);
+		pr_notice("%s spi device is NULL, deferring FPC registration\n", __func__);
+		return -EPROBE_DEFER;
 	}
+	if (fpc1022_registered)
+		return 0;
+	if (check_hwid(spi_fingerprint) < 0) {
+		pr_notice("%s get chipid fail, now exit\n", __func__);
+		return -ENODEV;
+	}
+	fpc1022_fp_exist = true;
+	memcpy(&uuid_fp, &uuid_ta_fpc, sizeof(struct TEEC_UUID));
+	pr_info("%s, detected sensor\n", __func__);
 
 	ret = platform_driver_register(&fpc1022_driver);
 	fpc1022_registered = !ret;

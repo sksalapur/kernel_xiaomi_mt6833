@@ -655,6 +655,12 @@
 	ac_charger_input_current = <2050000>;
 };
 
+&regulator_vibrator {
+	/* Match 4.14 vib_vol = <11> (3.0 V) instead of default 2.8 V floor */
+	min-volt = <3000000>;
+	max-volt = <3000000>;
+};
+
 &smi_disp_common {
 	mmdvfs-dvfsrc-vcore-supply = <&dvfsrc_vcore>;
 };

@@ -38,6 +38,7 @@ ccci_auxadc.ko
 ccci_ccif.ko
 ccci_cldma.ko
 ccci_dpmaif.ko
+ccci_fsm_scp.ko
 ccci_md_all.ko
 ccci_util_lib.ko
 ccmni.ko

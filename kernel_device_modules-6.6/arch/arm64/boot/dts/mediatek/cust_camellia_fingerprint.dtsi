@@ -32,7 +32,7 @@
 	compatible = "mediatek,fpc1022_irq", "mediatek,goodix-fp";
 	fpc,gpio_irq = <&pio 22 0>;
 	interrupt-parent = <&pio>;
-	interrupts = <22 IRQ_TYPE_EDGE_FALLING>;
+	interrupts = <22 IRQ_TYPE_EDGE_RISING>;
 	pinctrl-names = "default", "reset_high", "reset_low","spi_mode";
 	pinctrl-0 = <&fingerprint_default>;
 	pinctrl-1 = <&fingerprint_reset_high>;
