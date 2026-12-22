@@ -29,6 +29,13 @@ PATCH_VBMETA_FLAG=auto;
 
 . tools/ak3-core.sh;
 
+case "$(uname -r)" in
+  6.6.*) ;;
+  *)
+    abort "ERROR: FLUX 6.6 requires a 6.6 ROM (found $(uname -r)). Flash the full VoltageOS 6.4 (v6.4-20261222-0746+) ROM first!";
+    ;;
+esac;
+
 ui_print "Flashing __UI_LABEL__ for camellia...";
 cp -f $AKHOME/base/Image.gz $AKHOME/base/dtb $AKHOME/;
 
