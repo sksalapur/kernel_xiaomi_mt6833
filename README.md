@@ -32,7 +32,7 @@ Moving from the original **Linux 4.14** kernel (launched in 2017) to **`FLUX` (L
 
 ### Measured Results on Device (`M2103K19I`, VoltageOS 6.4)
 
-> Apples-to-apples SystemUI `gfxinfo` runs were measured on **slot `_a`** (`1,752` vs `1,715` frames) comparing MediaTek's factory `6.6.30-4k` (`userdebug.config`, `272` modules) against **`FLUX-base` (`6.6.30-Flux`, `276` modules)** — *so the real gain over older `4.14` builds is even larger due to the architectural upgrades above*.
+> Apples-to-apples SystemUI `gfxinfo` runs were measured on **slot `_a`** (`1,752` vs `1,715` frames) comparing MediaTek's factory `6.6.30-4k` (`userdebug.config`, `272` modules) against **`FLUX-base` (`6.6.30-Flux`, `276` modules in `v1.0`, `278` modules in `v1.0.1` with USB RNDIS tethering)** — *so the real gain over older `4.14` builds is even larger due to the architectural upgrades above*.
 
 | Metric | Baseline `6.6.30-4k` | **`FLUX-base` (`6.6.30-Flux`)** | Improvement |
 | --- | --- | --- | --- |
@@ -104,6 +104,10 @@ Moving from the original **Linux 4.14** kernel (launched in 2017) to **`FLUX` (L
   - Adds an MT6833-scoped `SMCCC_RET_NOT_SUPPORTED` fallback (`opp_type=0`, `fw_type=0`, stock `vopp_uv = {550000, 600000, 650000, 725000}`, and `mtk_dramc_get_steps_freq()` for all 8 LPDDR4X steps `400–4266` Mbps).
   - Verified live: `probe of 10012000.dvfsrc:dvfsrc-helper returned 0 after 1515 usecs`, writing `0` → `SW_BW_0~6 = 102` (10.2 GB/s peak), writing `8` → `0`, and **`0` `dvfsrc_req_ddr_opp fd: -1` errors** in `logcat`.
 
+- **`5c0b99bfb` (`flux-6.6-v1.0.1`) — `camellia: fix AAL backlight dimming and add mtk_rndis USB tethering modules`**
+  - **Display brightness dimming & fluctuation fix (`mtk_disp_aal.c`):** Because `CONFIG_LEDS_MTK=m` routed backlight updates through `AALService` (`FinalBacklight`) even though `mt6833.dts` sets `mtk-cabc-no-support = <1>`, hardware KTD3136 backlight dimmed down to `0.48×–0.725×` based on screen content with no compensating CABC pixel gain. Reading `backlight_notified` directly when `mtk_cabc_no_support` is set restores exact bit-for-bit KTD3136 output (`569 → 0x2c6`, `1024 → 0x2e6`, `2047 → 0x7ff`).
+  - **USB tethering fix (`camellia/ramdisk-modules.txt`):** Adds `mtk_u_ether.ko` and `mtk_usb_f_rndis.ko` (`278` modules total) so `init.mt6833.usb.rc`'s `mtk_rndis.gs4` configfs gadget function initializes cleanly.
+
 *(See the [plain-English comparison & verified metrics table](#measured-results-on-device-m2103k19i-voltageos-64) at the top of this README.)*
 
 ---
@@ -122,7 +126,7 @@ Outputs are written under `out/kernel/`:
 
 ### Packaging (`boot.img` / AnyKernel3) Gotchas
 1. **Use `fdtoverlay` (NOT AOSP `ufdt_apply_overlay`):** Build and use `out/kernel/scripts/dtc/dtc` + `out/kernel/scripts/dtc/fdtoverlay` when merging `mt6833.dtb` and `camellia.dtbo`. `ufdt_apply_overlay` drops root-level overlay nodes (`mt_charger`, `xiaomi_touch`, `disp_leds`, `soter-shared-mem`).
-2. **Stage all 276 canonical modules:** Use [`camellia/ramdisk-modules.txt`](camellia/ramdisk-modules.txt) (`276` modules — upstream's `272` including `mali_kbase_mt6833_r49.ko`, `mtu3.ko`, `pwm-mtk-disp.ko`, `xhci-mtk-hcd-v2.ko`, `mt635x-auxadc.ko`, `musb_boost.ko`, `usb_boost.ko`, `mtk-dvfsrc-helper.ko`, `gzvm.ko`, plus `FLUX`'s `cpufreq_sugov_ext.ko`, `scheduler.ko`, `powerhal_cpu_ctrl.ko`, and `mtk_ioctl_powerhal.ko`). Note that `camellia/tools/select-ramdisk-modules.py` omits several of these on current DTBs.
+2. **Stage all 278 canonical modules:** Use [`camellia/ramdisk-modules.txt`](camellia/ramdisk-modules.txt) (`278` modules — upstream's `272` including `mali_kbase_mt6833_r49.ko`, `mtu3.ko`, `pwm-mtk-disp.ko`, `xhci-mtk-hcd-v2.ko`, `mt635x-auxadc.ko`, `musb_boost.ko`, `usb_boost.ko`, `mtk-dvfsrc-helper.ko`, `gzvm.ko`, plus `FLUX`'s `cpufreq_sugov_ext.ko`, `scheduler.ko`, `powerhal_cpu_ctrl.ko`, `mtk_ioctl_powerhal.ko`, `mtk_u_ether.ko`, and `mtk_usb_f_rndis.ko`). Note that `camellia/tools/select-ramdisk-modules.py` omits several of these on current DTBs.
 3. **Recovery touch firmware in ramdisk:** Bundle all 5 panel touch firmwares under `/lib/firmware/` in the ramdisk / AnyKernel3 module overlay so touch works in recovery before `/vendor` mounts:
    - `focaltech_ts_fw_tianma.bin`
    - `nt36672c_tm_01_ts_fw.bin`
@@ -132,6 +136,7 @@ Outputs are written under `out/kernel/`:
 
 ### Known Compatibility Caveats
 - **VINTF Kernel Version Warning:** ROM trees with `target-level="7"` (`compatibility_matrix.7.xml`) do not list `<kernel version="6.6">`, causing an *"There's an internal problem with your device"* boot dialog until the device manifest / framework compatibility matrix is updated (`202404+`).
+- **AnyKernel3 Guard:** `camellia/anykernel/anykernel.sh` aborts installation on non-`6.6.*` kernels so 4.14 users do not accidentally mismatch vendor modules.
 - **Charging (`mt-tcpc,disable-pe`):** Upstream DT sets `mt-tcpc,disable-pe;` under `mt6360_typec` (`camellia.dts`), favoring QC2 `9V` over USB-PD negotiation (`5V` on PD-only bricks).
 - **Rooting:** `gki_defconfig` enables `CONFIG_CFI_CLANG=y` alongside `CONFIG_KALLSYMS_ALL=y`. Use **Magisk / APatch** on `FLUX-base` `boot.img`, or flash the standalone **`FLUX-KSU`** AnyKernel3 zip (official `tiann/KernelSU` `v3.3.2`). Do not patch `boot.img` using KernelSU/KSU-Next/ReSukiSU Manager apps (non-GKI kernel).
 
