@@ -131,7 +131,9 @@ static int camellia_mt_get_property(struct power_supply *psy,
 		val->intval = online ? camellia_chg_prop(mc, POWER_SUPPLY_PROP_CURRENT_MAX, 500000) : 0;
 		break;
 	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
-		val->intval = online ? 5000000 : 0;
+		val->intval = online ?
+			(camellia_real_type(mc) == POWER_SUPPLY_REAL_TYPE_HVDCP ?
+				9000000 : 5000000) : 0;
 		break;
 	case POWER_SUPPLY_PROP_REAL_TYPE:
 		val->intval = camellia_real_type(mc);
