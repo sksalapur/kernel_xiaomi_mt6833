@@ -6,6 +6,7 @@ JOBS="${JOBS:-$(nproc)}"
 R="$(cd "$(dirname "$0")/.." && pwd)"
 K=$R; DM=$R/kernel_device_modules-6.6
 FLUX_VARIANT="${FLUX_VARIANT:-base}"
+FLUX_VERSION="${FLUX_VERSION:-v1.1}"
 [[ "$FLUX_VARIANT" == "base" || "$FLUX_VARIANT" == "ksu" ]] || { echo "FLUX_VARIANT must be base or ksu" >&2; exit 1; }
 O="${OUT:-$R/out-flux-$FLUX_VARIANT}/kernel"
 A=(-C "$K" O="$O" ARCH=arm64 LLVM=1 LLVM_IAS=1 KCONFIG_EXT_PREFIX="kernel_device_modules-6.6/")
@@ -39,9 +40,9 @@ mkdir -p "$O"; : > "$O/.config"
      "$DM/kernel/configs/mt6833_overlay.config" "$DM/kernel/configs/sign.config" "$K/camellia/flux.config" >> config.log 2>&1 )
 "$K/scripts/config" --file "$O/.config" -d WERROR -d DEBUG_INFO_BTF -d MMC_DW -d MODULE_SIG_FORCE -d TRIM_UNUSED_KSYMS -d DEBUG_DRIVER --set-str MICROTRUST_TEE_VERSION 400 --set-str MODULE_SIG_KEY certs/signing_key.pem -d MTK_CROSS_SCHEDULER -d CSA37F71_SENSOR_NDT -d CHARGER_MT6379 -m MTK_IMGSENSOR_ISP6S_MON -e MACH_CAMERA_MT6833 --set-str CUSTOM_KERNEL_IMGSENSOR "ov48b_qtech_main_mipi_raw ov48b_aac_main_mipi_raw ov8856_ofilm_front_mipi_raw ov8856_aac_front_mipi_raw gc02m1b_qtech_depth_mipi_mono gc02m1b_aac_depth_mipi_mono hi259h_qtech_macro_mipi_raw hi259h_aac_macro_mipi_raw ov02b10_aac_macro_mipi_raw" -d DEVICE_MODULES_CHARGER_MT6370 -m CUSTOM_KERNEL_SENSORHUB -d CAMERA_PMIC_ENABLE -d MTK_LENS -d SND_SOC_SIA91XX_V3_1_0 -d DEVICE_MODULES_SND_SOC_MT6991 -m DRM_PANEL_CAMELLIA -m NFC_ST21NFC
 if [ "$FLUX_VARIANT" = "ksu" ]; then
-  "$K/scripts/config" --file "$O/.config" --set-str LOCALVERSION "-Flux-KSU" -e KSU -d KSU_DEBUG
+  "$K/scripts/config" --file "$O/.config" --set-str LOCALVERSION "-Flux-KSU-${FLUX_VERSION}" -e KSU -d KSU_DEBUG
 else
-  "$K/scripts/config" --file "$O/.config" --set-str LOCALVERSION "-Flux" -d KSU
+  "$K/scripts/config" --file "$O/.config" --set-str LOCALVERSION "-Flux-${FLUX_VERSION}" -d KSU
 fi
 make "${A[@]}" olddefconfig >> "$O/config.log" 2>&1
 "$K/scripts/config" --file "$O/.config" -e SDCARD_FS -e PSTORE -e PSTORE_RAM -e PSTORE_CONSOLE -e PSTORE_PMSG -e PSTORE_FTRACE \
