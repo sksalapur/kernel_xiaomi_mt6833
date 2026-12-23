@@ -661,6 +661,11 @@
 	max-volt = <3000000>;
 };
 
+&usb {
+	/* MT6833 has no mt_usb_wakeup support (uwk_vers=0); host s2idle wedges musb-hdrc IRQ */
+	host-suspend-disable;
+};
+
 &smi_disp_common {
 	mmdvfs-dvfsrc-vcore-supply = <&dvfsrc_vcore>;
 };
