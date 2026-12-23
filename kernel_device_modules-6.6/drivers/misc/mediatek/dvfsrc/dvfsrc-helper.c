@@ -56,12 +56,130 @@ int mtk_dvfsrc_query_opp_info(u32 id)
 }
 EXPORT_SYMBOL(mtk_dvfsrc_query_opp_info);
 
+static int dvfsrc_mt6833_get_ptpod_209(void)
+{
+	struct device_node *chosen;
+	const u32 *prop;
+	int len = 0;
+	u32 data_size;
+
+	chosen = of_find_node_by_path("/chosen");
+	if (!chosen)
+		chosen = of_find_node_by_path("/chosen@0");
+	if (!chosen)
+		return 0;
+
+	prop = of_get_property(chosen, "atag,devinfo", &len);
+	of_node_put(chosen);
+	if (!prop || len < (211 * (int)sizeof(u32)))
+		return 0;
+
+	data_size = prop[0];
+	if (data_size <= 209)
+		return 0;
+
+	return (int)prop[1 + 209];
+}
+
+static void dvfsrc_mt6833_apply_vcore_binning(struct mtk_dvfsrc *dvfsrc,
+					      u32 *vopp_uv)
+{
+	/* Match 4.14 helio-dvfsrc-opp-mt6833.c: vopp_uv[0..3] = OPP3..OPP0 */
+	int vcore_opp_0_uv = vopp_uv[3]; /* 725000 */
+	int vcore_opp_1_uv = vopp_uv[2]; /* 650000 */
+	int vcore_opp_2_uv = vopp_uv[1]; /* 600000 */
+	int vcore_opp_3_uv = vopp_uv[0]; /* 550000 */
+	int ptpod = dvfsrc_mt6833_get_ptpod_209();
+	int opp_min_bin_opp0 = 3, opp_min_bin_opp3 = 5;
+	int is_vcore_ct = 0, ct_test = 0, is_vcore_aging = 0;
+	int ct_opp3_en = 0, dvfs_v_mode = 0;
+	u32 dvfsrc_rsrv = 0;
+	int idx;
+
+	if (dvfsrc->regs) {
+		dvfsrc_rsrv = readl(dvfsrc->regs + 0x610);
+		dvfs_v_mode = (dvfsrc_rsrv >> 0) & 0x3;
+		is_vcore_aging = (dvfsrc_rsrv >> 4) & 0x1;
+		is_vcore_ct = (dvfsrc_rsrv >> 5) & 0x1;
+		ct_test = (dvfsrc_rsrv >> 6) & 0x1;
+		ct_opp3_en = (dvfsrc_rsrv >> 7) & 0x1;
+	}
+
+	if (is_vcore_ct) {
+		if (ct_test) {
+			opp_min_bin_opp0 = 2;
+			opp_min_bin_opp3 = 4;
+		}
+		if (((ptpod >> 4) & 0x7) >= opp_min_bin_opp0)
+			vcore_opp_0_uv -= 25000;
+		if (ct_opp3_en) {
+			idx = ptpod & 0xF;
+			if (idx >= opp_min_bin_opp3 && idx < 10)
+				vcore_opp_3_uv -= 25000;
+		}
+	}
+
+	/* is_rising_need(): raise OPP3 floor for affected silicon bins */
+	idx = ptpod & 0xF;
+	if (idx == 2)
+		vcore_opp_3_uv = 575000;
+	else if (idx == 1)
+		vcore_opp_3_uv = 600000;
+
+	if (dvfs_v_mode == 3) {
+		/* LV */
+		vcore_opp_0_uv = (vcore_opp_0_uv == 700000) ? 662500 : 687500;
+		vcore_opp_1_uv = 612500;
+		vcore_opp_2_uv = 568750;
+		if (vcore_opp_3_uv == 525000)
+			vcore_opp_3_uv = 493750;
+		else if (vcore_opp_3_uv == 575000)
+			vcore_opp_3_uv = 543750;
+		else if (vcore_opp_3_uv == 600000)
+			vcore_opp_3_uv = 568750;
+		else
+			vcore_opp_3_uv = 518750;
+	} else if (dvfs_v_mode == 1) {
+		/* HV */
+		vcore_opp_0_uv = (vcore_opp_0_uv == 700000) ? 737500 : 762500;
+		vcore_opp_1_uv = 687500;
+		vcore_opp_2_uv = 631250;
+		if (vcore_opp_3_uv == 525000)
+			vcore_opp_3_uv = 556250;
+		else if (vcore_opp_3_uv == 575000)
+			vcore_opp_3_uv = 606250;
+		else if (vcore_opp_3_uv == 600000)
+			vcore_opp_3_uv = 631250;
+		else
+			vcore_opp_3_uv = 581250;
+	} else if (is_vcore_aging) {
+		vcore_opp_0_uv -= 12500;
+		vcore_opp_1_uv -= 12500;
+		vcore_opp_2_uv -= 12500;
+		vcore_opp_3_uv -= 12500;
+	}
+
+	if (vcore_opp_3_uv < 500000)
+		vcore_opp_3_uv = 500000;
+
+	dev_info(dvfsrc->dev,
+		"MT6833 binning: PTPOD=0x%x RSV4=0x%08x CT=%d VMODE=%d aging=%d -> %d/%d/%d/%d\n",
+		ptpod, dvfsrc_rsrv, is_vcore_ct, dvfs_v_mode, is_vcore_aging,
+		vcore_opp_0_uv, vcore_opp_1_uv, vcore_opp_2_uv, vcore_opp_3_uv);
+
+	vopp_uv[3] = vcore_opp_0_uv;
+	vopp_uv[2] = vcore_opp_1_uv;
+	vopp_uv[1] = vcore_opp_2_uv;
+	vopp_uv[0] = vcore_opp_3_uv;
+}
+
 static void dvfsrc_setup_opp_table(struct mtk_dvfsrc *dvfsrc)
 {
 	int i;
 	struct dvfsrc_opp *opp;
 	struct arm_smccc_res ares;
-	static const u32 mt6833_vopp_uv[4] = { 550000, 600000, 650000, 725000 };
+	u32 mt6833_vopp_uv[4] = { 550000, 600000, 650000, 725000 };
+	bool mt6833_fallback_used = false;
 
 	for (i = 0; i < dvfsrc->opp_desc->num_vcore_opp; i++) {
 		arm_smccc_smc(MTK_SIP_VCOREFS_CONTROL,
@@ -72,8 +190,14 @@ static void dvfsrc_setup_opp_table(struct mtk_dvfsrc *dvfsrc)
 		if (!ares.a0)
 			dvfsrc->vopp_uv_tlb[i] = ares.a1;
 		else if (dvfsrc->dvd->version == 0x6833 &&
-			 i < ARRAY_SIZE(mt6833_vopp_uv))
+			 i < ARRAY_SIZE(mt6833_vopp_uv)) {
+			if (!mt6833_fallback_used) {
+				dvfsrc_mt6833_apply_vcore_binning(dvfsrc,
+								  mt6833_vopp_uv);
+				mt6833_fallback_used = true;
+			}
 			dvfsrc->vopp_uv_tlb[i] = mt6833_vopp_uv[i];
+		}
 	}
 
 	for (i = 0; i < dvfsrc->opp_desc->num_dram_opp; i++) {
@@ -281,7 +405,7 @@ static int mtk_dvfsrc_opp_setting(struct mtk_dvfsrc *dvfsrc)
 	}
 
 setup_opp:
-	if (dvfsrc->opp_type > dvfsrc->dvd->num_opp_desc)
+	if (dvfsrc->opp_type >= dvfsrc->dvd->num_opp_desc)
 		return -EINVAL;
 
 	dvfsrc->opp_desc = &dvfsrc->dvd->opps_desc[dvfsrc->opp_type];

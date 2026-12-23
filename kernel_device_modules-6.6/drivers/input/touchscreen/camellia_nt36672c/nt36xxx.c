@@ -2545,6 +2545,9 @@ static void nvt_ts_remove(struct spi_device *client)
 	device_init_wakeup(&ts->input_dev->dev, 0);
 #endif
 
+#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+	xiaomitouch_unregister_modedata(&xiaomi_touch_interfaces);
+#endif
 	nvt_irq_enable(false);
 	free_irq(client->irq, ts);
 

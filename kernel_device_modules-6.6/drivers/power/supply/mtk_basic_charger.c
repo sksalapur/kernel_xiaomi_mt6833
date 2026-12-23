@@ -67,17 +67,44 @@ static int _uA_to_mA(int uA)
 		return uA / 1000;
 }
 
+static u32 get_charge_cycle_count_cv(struct mtk_charger *info)
+{
+	union power_supply_propval val = {0};
+	int ret;
+
+	if (!info->bat_psy)
+		return 0;
+
+	ret = power_supply_get_property(info->bat_psy,
+					POWER_SUPPLY_PROP_CYCLE_COUNT, &val);
+	if (ret)
+		return 0;
+
+	if (val.intval >= info->data.chg_cycle_count_level4)
+		return info->data.ffc_cv_4;
+	if (val.intval >= info->data.chg_cycle_count_level3)
+		return info->data.ffc_cv_3;
+	if (val.intval >= info->data.chg_cycle_count_level2)
+		return info->data.ffc_cv_2;
+	if (val.intval >= info->data.chg_cycle_count_level1)
+		return info->data.ffc_cv_1;
+	return 0;
+}
+
 static void select_cv(struct mtk_charger *info)
 {
-	u32 constant_voltage;
+	u32 constant_voltage = info->data.battery_cv;
 
-	if (info->enable_sw_jeita)
-		if (info->sw_jeita.cv != 0) {
-			info->setting.cv = info->sw_jeita.cv;
-			return;
-		}
+	if (info->enable_sw_jeita && info->sw_jeita.cv != 0)
+		constant_voltage = info->sw_jeita.cv;
 
-	constant_voltage = info->data.battery_cv;
+	if (info->data.enable_sw_ffc) {
+		u32 ffc_cv = get_charge_cycle_count_cv(info);
+
+		if (ffc_cv != 0 && ffc_cv < constant_voltage)
+			constant_voltage = ffc_cv;
+	}
+
 	info->setting.cv = constant_voltage;
 }
 
@@ -215,7 +242,7 @@ static bool select_charging_current_limit(struct mtk_charger *info,
 			info->data.ac_charger_input_current;
 		pdata->charging_current_limit =
 			info->data.ac_charger_current;
-		if (get_vbus(info) > 7000) {
+		if (info->enable_hv_charging && get_vbus(info) > 7000) {
 			pdata->input_current_limit =
 				info->data.ac_charger_current;
 			if (info->sw_jeita.cc > 0)
@@ -258,7 +285,8 @@ static bool select_charging_current_limit(struct mtk_charger *info,
 				pdata->input_current_limit_by_aicl =
 					info->data.max_dmivr_charger_current;
 		}
-		if (is_typec_adapter(info)) {
+		if (is_typec_adapter(info) &&
+		    !(info->enable_hv_charging && get_vbus(info) > 7000)) {
 			if (adapter_dev_get_property(info->adapter_dev[PD]
 			, TYPEC_RP_LEVEL)
 				== 3000) {

@@ -49,7 +49,7 @@ make "${A[@]}" olddefconfig >> "$O/config.log" 2>&1
   --set-str CMDLINE "stack_depot_disable=on cgroup_disable=pressure bootconfig mem_sleep_default=s2idle"
 "$K/scripts/config" --file "$O/.config" -e FB -e FB_DEVICE -e DRM_FBDEV_EMULATION -d FRAMEBUFFER_CONSOLE
 "$K/scripts/config" --file "$O/.config" -m ZSMALLOC -m ZRAM -d ZRAM_DEF_COMP_LZORLE -e ZRAM_DEF_COMP_LZ4 --set-str ZRAM_DEF_COMP lz4 -e ZRAM_WRITEBACK -e ZRAM_MEMORY_TRACKING -e ZRAM_MULTI_COMP -e CRYPTO_ZSTD
-"$K/scripts/config" --file "$O/.config" -e TCP_CONG_ADVANCED -e TCP_CONG_BBR -e TCP_CONG_CUBIC -e DEFAULT_BBR --set-str DEFAULT_TCP_CONG bbr -e NET_SCH_DEFAULT -e DEFAULT_FQ -e NET_SCH_CAKE
+"$K/scripts/config" --file "$O/.config" -e TCP_CONG_ADVANCED -e TCP_CONG_BBR -e TCP_CONG_CUBIC -e DEFAULT_BBR --set-str DEFAULT_TCP_CONG bbr -e NET_SCH_DEFAULT -e DEFAULT_FQ -e NET_SCH_CAKE -e SYN_COOKIES -e WQ_POWER_EFFICIENT_DEFAULT -e USB_CONFIGFS_RNDIS -e USB_F_RNDIS --set-val USB_GADGET_VBUS_DRAW 500
 "$K/scripts/config" --file "$O/.config" -d HZ_250 -e HZ_300 --set-val HZ 300
 FLUX_LTO="${FLUX_LTO:-none}"
 FLUX_SLAB_HARDENED="${FLUX_SLAB_HARDENED:-n}"
@@ -64,7 +64,9 @@ else
   "$K/scripts/config" --file "$O/.config" -d SLAB_FREELIST_HARDENED
 fi
 "$K/scripts/config" --file "$O/.config" -d MODULE_SIG_PROTECT -e MEDIATEK_ERRATUM_690001 -e MTK_SERROR_HOOK -e MTK_ORIGIN_CHANGE -d MTK_WIFI_PRODUCT -e MTK_GZ_IDLE \
-  -d UBSAN -d UBSAN_TRAP -d UBSAN_SANITIZE_ALL -d KASAN -d KASAN_HW_TAGS -d KASAN_VMALLOC -d DEBUG_OBJECTS -d DEBUG_OBJECTS_TIMERS -d DEBUG_PREEMPT -d DEBUG_ATOMIC_SLEEP -d DEBUG_KMEMLEAK -d MTK_PANIC_ON_WARN
+  -d UBSAN -d UBSAN_TRAP -d UBSAN_SANITIZE_ALL -d KASAN -d KASAN_HW_TAGS -d KASAN_VMALLOC -d DEBUG_OBJECTS -d DEBUG_OBJECTS_TIMERS -d DEBUG_PREEMPT -d DEBUG_ATOMIC_SLEEP -d DEBUG_KMEMLEAK -d MTK_PANIC_ON_WARN \
+  -d KUNIT -d DMABUF_LEGACY_TEST -d MTK_APUSYS_DEBUG -d MTK_APUSYS_VPU_DEBUG -d COMMON_CLK_MTK_FREQ_HOPPING_DEBUG -d DEBUG_STACK_USAGE \
+  --set-val NR_CPUS 8 --set-val SERIAL_8250_NR_UARTS 4 --set-val RCU_CPU_STALL_TIMEOUT 60 --set-val PANIC_TIMEOUT 1
 make "${A[@]}" olddefconfig >> "$O/config.log" 2>&1
 fi
 start=$(date +%s)

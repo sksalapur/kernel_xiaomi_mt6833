@@ -505,8 +505,8 @@ static void pm_callback_suspend(struct kbase_device *kbdev)
 struct kbase_pm_callback_conf pm_callbacks = {
     .power_on_callback = pm_callback_power_on,
     .power_off_callback = pm_callback_power_off,
-    .power_suspend_callback = pm_callback_suspend,
-    .power_resume_callback = pm_callback_resume,
+    .power_suspend_callback = pm_callback_power_suspend,
+    .power_resume_callback = pm_callback_power_resume,
     .power_runtime_init_callback = NULL,
     .power_runtime_term_callback = NULL,
     .power_runtime_on_callback = NULL,

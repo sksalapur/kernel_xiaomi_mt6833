@@ -1901,17 +1901,23 @@ static int gf_probe(struct spi_device *spi)
 	}
 
 	ldo_fingerprint = regulator_get(&gf_dev->spi->dev, "VFP");
-	if (ldo_fingerprint  == NULL) {
-		gf_debug(INFO_LOG, "regulator_get fail");
+	if (IS_ERR_OR_NULL(ldo_fingerprint)) {
+		status = IS_ERR(ldo_fingerprint) ? PTR_ERR(ldo_fingerprint) : -ENODEV;
+		gf_debug(ERR_LOG, "regulator_get VFP fail: %d\n", status);
+		ldo_fingerprint = NULL;
 		goto err_buf;
 	}
 	status = regulator_set_voltage(ldo_fingerprint, 3000000, 3000000);
 	if (status < 0) {
+		regulator_put(ldo_fingerprint);
+		ldo_fingerprint = NULL;
 		goto err_buf;
 	}
 	status = regulator_enable(ldo_fingerprint);
 	if (status < 0) {
 		gf_debug(ERR_LOG, "%s, regulator_enable fail!!\n", __func__);
+		regulator_put(ldo_fingerprint);
+		ldo_fingerprint = NULL;
 		goto err_buf;
 	}
 
@@ -1950,6 +1956,11 @@ static int gf_probe(struct spi_device *spi)
 			spi_fingerprint = spi;
 			gf_hw_power_enable(gf_dev, 0);
 			gf_spi_clk_enable(gf_dev, 0);
+			if (ldo_fingerprint) {
+				regulator_disable(ldo_fingerprint);
+				regulator_put(ldo_fingerprint);
+				ldo_fingerprint = NULL;
+			}
 			kfree(gf_dev->spi_buffer);
 			mutex_destroy(&gf_dev->buf_lock);
 			mutex_destroy(&gf_dev->release_lock);
@@ -1957,6 +1968,7 @@ static int gf_probe(struct spi_device *spi)
 			gf_dev->spi = NULL;
 			kfree(gf_dev);
 			gf_dev = NULL;
+			fpc1022_init();
 			return 0;
 		} else {
 			goodix_fp_exist = true;
@@ -2237,7 +2249,7 @@ static int __init gf_init(void)
 		return -EINVAL;
 	}
 
-	fpc1022_init();
+	/* fpc1022_init() is invoked from gf_probe() only after Goodix ID fails */
 
 	FUNC_EXIT();
 	return status;

@@ -720,9 +720,9 @@ int ktd_hbm_set(enum backlight_hbm_mode hbm_mode)
 	u8 value = 0;
 	LOG_DBG("%s enter\n", __func__);
 
-	ktd_hbm_mode = hbm_mode;
-	if (!bkl_chip)
+	if (!bkl_chip || !bkl_chip->client)
 		return -ENODEV;
+	ktd_hbm_mode = hbm_mode;
 	ktd3137_read_reg(bkl_chip->client, 0x02, &value);
 	LOG_DBG("default cur is %x", value);
 	switch (hbm_mode) {

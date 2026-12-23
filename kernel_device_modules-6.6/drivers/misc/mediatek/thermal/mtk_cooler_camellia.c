@@ -75,6 +75,10 @@ static char *ap_cl_gpu_log = "ap_cl_gpu";
 static int mtk_cl_gpu_get_max_state(struct thermal_cooling_device *cdev,
 				    unsigned long *state)
 {
+	if (Num_of_GPU_OPP <= gpu_max_opp + 1) {
+		*state = 0;
+		return 0;
+	}
 	*state = Num_of_GPU_OPP - gpu_max_opp - 1;
 	return 0;
 }
@@ -119,9 +123,14 @@ int mtk_cooler_camellia_init(void)
 #endif
 	if (apthermolmt_register_user(&ap_cl_gpu, ap_cl_gpu_log) < 0)
 		mtk_cooler_camellia_dprintk("no apthermolmt slot for gpu\n");
-	else
+	else {
 		cl_gpu_dev = mtk_thermal_cooling_device_register("mtk-cl-gpu",
 			(void *)&g_gpu_id, &mtk_cl_gpu_ops);
+		if (IS_ERR_OR_NULL(cl_gpu_dev)) {
+			cl_gpu_dev = NULL;
+			apthermolmt_unregister_user(&ap_cl_gpu);
+		}
+	}
 
 	return 0;
 }

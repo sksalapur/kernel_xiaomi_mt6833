@@ -146,8 +146,6 @@ void lpm_suspend_s2idle_reflect(int cpu,
 					 cpu, issuer);
 		pr_info("[name:spm&][%s:%d] - resume\n",
 			__func__, __LINE__);
-
-		pm_system_wakeup();
 	}
 	cpumask_clear_cpu(cpu, &s2idle_cpumask);
 }

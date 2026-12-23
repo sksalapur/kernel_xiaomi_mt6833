@@ -17,6 +17,7 @@
 #include "mdw_rv_events.h"
 #include "mdw_cmn.h"
 
+#if IS_ENABLED(CONFIG_MTK_APUSYS_DEBUG)
 /* 64-bit Subcmd information : [subcmd type(32bit) | subcmd index(32bit)] */
 #define MDW_SUBCMD_GEN_INFO(sc_type, sc_idx) ((sc_type << 32) | sc_idx)
 
@@ -377,4 +378,5 @@ void mdw_rv_tag_deinit(void)
 	apu_tp_exit(mdw_rv_tp_tbl);
 	apu_tags_free(mdw_rv_tags);
 }
+#endif
 

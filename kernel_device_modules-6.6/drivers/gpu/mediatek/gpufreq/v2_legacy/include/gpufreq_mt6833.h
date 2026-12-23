@@ -97,9 +97,9 @@ struct gpufreq_core_mask_info g_core_mask_table[] = {
 /**************************************************
  * Reference Power Setting MT6833 TBD
  **************************************************/
-#define GPU_ACT_REF_POWER               (1285)	/* mW  */
-#define GPU_ACT_REF_FREQ                (900000)	/* KHz */
-#define GPU_ACT_REF_VOLT                (90000)	/* mV x 100 */
+#define GPU_ACT_REF_POWER               (981)	/* mW  */
+#define GPU_ACT_REF_FREQ                (1068000)	/* KHz */
+#define GPU_ACT_REF_VOLT                (85000)	/* mV x 100 */
 #define GPU_LEAKAGE_POWER               (71)
 
 /**************************************************
@@ -141,9 +141,9 @@ struct gpufreq_core_mask_info g_core_mask_table[] = {
 /**************************************************
  * Power Throttling Setting
  **************************************************/
-#define GPUFREQ_BATT_OC_ENABLE          (0)
+#define GPUFREQ_BATT_OC_ENABLE          (1)
 #define GPUFREQ_BATT_PERCENT_ENABLE     (0)
-#define GPUFREQ_LOW_BATT_ENABLE         (0)
+#define GPUFREQ_LOW_BATT_ENABLE         (1)
 #define GPUFREQ_BATT_OC_FREQ            (474000)
 #define GPUFREQ_BATT_PERCENT_IDX        (0)
 #define GPUFREQ_LOW_BATT_FREQ           (474000)
