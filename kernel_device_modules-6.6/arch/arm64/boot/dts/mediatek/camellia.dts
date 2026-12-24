@@ -16,6 +16,7 @@
 /plugin/;
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/gpio/gpio.h>
 #ifndef CONFIG_FPGA_EARLY_PORTING
 #include <dt-bindings/pinctrl/mt6833-pinfunc.h>
 #endif
@@ -34,7 +35,7 @@
 
 &mt6360_regulator {
 	pwr-off-seq = [04 00 00 02];
-	sdcard-hlact = <1>;
+	sdcard-hlact = <0>;
 };
 
 
@@ -785,6 +786,11 @@
 			bias-pull-down;
 		};
 	};
+};
+
+/* FLUX v1.2: camellia CD pin is active-high (verified live on M2103K19I: lo ejected -> hi inserted) */
+&mmc1 {
+	cd-gpios = <&pio 4 GPIO_ACTIVE_HIGH>;
 };
 
 &mmc1_pins_default {

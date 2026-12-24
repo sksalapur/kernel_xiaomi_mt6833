@@ -6,7 +6,7 @@ JOBS="${JOBS:-$(nproc)}"
 R="$(cd "$(dirname "$0")/.." && pwd)"
 K=$R; DM=$R/kernel_device_modules-6.6
 FLUX_VARIANT="${FLUX_VARIANT:-base}"
-FLUX_VERSION="${FLUX_VERSION:-v1.1}"
+FLUX_VERSION="${FLUX_VERSION:-v1.2}"
 [[ "$FLUX_VARIANT" == "base" || "$FLUX_VARIANT" == "ksu" ]] || { echo "FLUX_VARIANT must be base or ksu" >&2; exit 1; }
 O="${OUT:-$R/out-flux-$FLUX_VARIANT}/kernel"
 A=(-C "$K" O="$O" ARCH=arm64 LLVM=1 LLVM_IAS=1 KCONFIG_EXT_PREFIX="kernel_device_modules-6.6/")
