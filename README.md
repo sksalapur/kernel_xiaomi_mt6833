@@ -58,7 +58,8 @@ Moving from the original **Linux 4.14** kernel (launched in 2017) to **`FLUX` (L
 | **`FLUX-base`** (default in ROM) | Included in VoltageOS 6.4 ROM zip (or `FLUX-camellia-6.6-base-AnyKernel3.zip`) | Unrooted users, **Magisk**, or **APatch** (`CONFIG_KALLSYMS_ALL=y` enabled — patch `boot.img` directly) |
 | **`FLUX-KSU`** (opt-in root) | Flash **`FLUX-camellia-6.6-ksu-AnyKernel3.zip`** in recovery (after being on a `FLUX` 6.6 ROM) + install **official KernelSU Manager (`me.weishu.kernelsu` v3.3.2)** | Native kernel-level root using unmodified upstream `tiann/KernelSU` (`v3.3.2-9-gdc48a9d7`) |
 
-> **Important rooting notes:**
+> **Important rooting & recovery-as-boot notes:**
+> - **Users on non-VoltageOS ROMs:** Always flash the **`AnyKernel3` zip** (`FLUX-camellia-6.6-{base,ksu}-AnyKernel3.zip`) rather than standalone `boot-camellia-6.6-flux-*.img` files. `camellia` uses recovery-as-boot: the standalone `.img` files bundle **VoltageOS 6.4's recovery ramdisk** and will replace another ROM's recovery UI/OTA signature, whereas AnyKernel3 preserves your current ROM's recovery untouched.
 > - **Do NOT patch `boot.img` using KernelSU, KernelSU-Next, or ReSukiSU Manager apps.** `6.6.30-Flux` is a custom non-GKI kernel with `CONFIG_MODVERSIONS=y` and MTK modules; GKI images will not boot and prebuilt LKM modules will fail vermagic checks.
 > - Inside official **KernelSU Manager (`v3.3.2`)**, you may see an informational notice stating *"Starting from v3.0.0, the GKI work mode will be used only in testing environments..."*. **This is harmless** — upstream simply stopped shipping prebuilt GKI images; `FLUX-KSU` is compiled directly from source against `kernel_camellia_6.6` and works cleanly (`uid=0`).
 
