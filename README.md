@@ -2,6 +2,8 @@
 
 Linux **`6.6.30`** (`android15-6.6` GKI) kernel tree for **Redmi Note 10 5G / Redmi Note 10T 5G / POCO M3 Pro 5G** (`camellia` / `camellian`, MediaTek Dimensity 700 / `MT6833`).
 
+[![Telegram Support](https://img.shields.io/badge/Telegram_Support-Camellia_Lab-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/camellia_builds_by_sks)
+
 > **Upstream Provenance:** This repository is a **transparent downstream fork** of **[SantiPT007/kernel_xiaomi_mt6833](https://github.com/SantiPT007/kernel_xiaomi_mt6833)** (`camellia-6.6`, base tag `camellia-6.6-r2.0`, commit `12ed2c55f`), preserving full git commit history and original author attribution. All core 6.6 GKI bring-up and MT6833 driver fixes belong to **SantiPT007** and upstream contributors (see [Credits](#credits)); this fork carries targeted downstream fixes for **VoltageOS 17**, **Clang 18–20 (`clang-r547379`)** compatibility, **recovery touchscreen support**, and the **`FLUX`** production configuration (`6.6.30-Flux-v1.2` / `6.6.30-Flux-KSU-v1.2`).
 
 ---
