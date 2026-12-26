@@ -184,6 +184,7 @@ mtk_cpu_power_throttling.ko
 mtk_cpuhp.ko
 mtk_dcm.ko
 mtk_disp_notify.ko
+mtk_disp_sec.ko
 mtk_dramc.ko
 mtk_dynamic_loading_throttling.ko
 mtk_gpu_hal.ko

@@ -183,8 +183,10 @@ void vdec_decode_prepare(void *ctx_prepare,
 	ret = mtk_vdec_lock(ctx, hw_id);
 	mtk_vcodec_set_curr_ctx(ctx->dev, ctx, hw_id);
 	mtk_vcodec_dec_clock_on(&ctx->dev->pm, hw_id);
-	if (ret == 0)
+	if (ret == 0) {
+		ctx->svp_irq_deferred = false;
 		enable_irq(ctx->dev->dec_irq[hw_id]);
+	}
 	mtk_vdec_pmqos_begin_frame(ctx, hw_id);
 	mutex_unlock(&ctx->hw_status);
 

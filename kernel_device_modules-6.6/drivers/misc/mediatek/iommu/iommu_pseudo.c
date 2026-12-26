@@ -6,7 +6,9 @@
 #define pr_fmt(fmt)    "mtk_iommu: pseudo " fmt
 
 #include <linux/module.h>
+#include <linux/io.h>
 #include <linux/of.h>
+#include <linux/of_address.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <dt-bindings/memory/mtk-memory-port.h>
@@ -43,6 +45,10 @@ static int __m4u_gz_sec_init(int mtk_iommu_sec_id)
 {
 	int ret, i, count = 0;
 	struct m4u_gz_sec_context *ctx;
+	struct device_node *m4u_np;
+	struct platform_device *m4u_pdev = NULL;
+	void __iomem *m4u_base = NULL;
+	u64 pt_pa_nonsec = 0;
 
 	ctx = m4u_gz_sec_ctx_get();
 	if (!ctx)
@@ -60,13 +66,42 @@ static int __m4u_gz_sec_init(int mtk_iommu_sec_id)
 	}
 	count = iommu_data->larb_nr;
 
+	m4u_np = of_find_compatible_node(NULL, NULL, "mediatek,mt6833-m4u");
+	if (m4u_np) {
+		m4u_pdev = of_find_device_by_node(m4u_np);
+		if (m4u_pdev && pm_runtime_resume_and_get(&m4u_pdev->dev) == 0) {
+			m4u_base = of_iomap(m4u_np, 0);
+			if (m4u_base) {
+				/*
+				 * REG_MMU_PT_BASE_ADDR holds MTK ARMv7s ttbr:
+				 *   (u32)paddr | upper_32_bits(paddr)
+				 * Decode back to the real aligned 64-bit PA
+				 * expected by stock GenieZone m4u_sec_ha.
+				 */
+				u32 ttbr = readl_relaxed(m4u_base);
+
+				pt_pa_nonsec = ((u64)(ttbr & ~0x7fU)) |
+					       ((u64)(ttbr & 0x7U) << 32);
+				iounmap(m4u_base);
+			}
+			pm_runtime_put_sync(&m4u_pdev->dev);
+		}
+		if (m4u_pdev)
+			put_device(&m4u_pdev->dev);
+		of_node_put(m4u_np);
+	}
+	if (!pt_pa_nonsec)
+		pr_warn("[MTEE]%s: nonsec_pt_pa is 0!\n", __func__);
+
+	memset(ctx->gz_m4u_msg, 0, sizeof(*ctx->gz_m4u_msg));
 	ctx->gz_m4u_msg->cmd = CMD_M4UTY_INIT;
 	ctx->gz_m4u_msg->iommu_sec_id = mtk_iommu_sec_id;
-	ctx->gz_m4u_msg->init_param.nonsec_pt_pa = 0;
+	ctx->gz_m4u_msg->init_param.nonsec_pt_pa = pt_pa_nonsec;
 	ctx->gz_m4u_msg->init_param.l2_en = M4U_L2_ENABLE;
 	ctx->gz_m4u_msg->init_param.sec_pt_pa = 0;
 
-	pr_info("[MTEE]%s: mtk_iommu_sec_id:%d\n", __func__, mtk_iommu_sec_id);
+	pr_info("[MTEE]%s: mtk_iommu_sec_id:%d nonsec_pt_pa:0x%llx\n",
+		__func__, mtk_iommu_sec_id, pt_pa_nonsec);
 	ret = m4u_gz_exec_cmd(ctx);
 	if (ret) {
 		pr_err("[MTEE]m4u exec command fail\n");
@@ -89,7 +124,8 @@ static int m4u_gz_sec_init(int mtk_iommu_sec_id)
 	pr_info("[MTEE]%s: start\n", __func__);
 
 	if (m4u_gz_en[mtk_iommu_sec_id]) {
-		pr_info("re-initiation, %d\n", m4u_gz_en[mtk_iommu_sec_id]);
+		pr_info("[MTEE]%s: sec_id:%d re-init\n",
+			__func__, mtk_iommu_sec_id);
 		goto m4u_gz_sec_reinit;
 	}
 

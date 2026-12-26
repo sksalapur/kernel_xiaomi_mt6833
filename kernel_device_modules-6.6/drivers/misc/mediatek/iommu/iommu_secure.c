@@ -166,12 +166,46 @@ int mtk_iommu_sec_bk_irq_en_by_atf(uint32_t type, uint32_t id,
 }
 EXPORT_SYMBOL_GPL(mtk_iommu_sec_bk_irq_en_by_atf);
 
+/*
+ * Stock MIUI 14 (camellian-t-oss) BL31 does not implement 6.6's
+ * MTK_IOMMU_SECURE_CONTROL (0x514); it saves/restores secure banks via
+ * MTK_M4U_DEBUG_DUMP (0x2B0) using (m4u_id | (bank << 4) | (cmd << 8))
+ * with bank = MTK_IOMMU_BANK_COUNT (5).
+ */
+#define MTK_M4U_LEGACY_SMC		MTK_SIP_SMC_CMD(0x2B0)
+#define MTK_M4U_LEGACY_BANK_COUNT	5U
+#define MTK_M4U_LEGACY_CMD(id, bank, cmd) \
+	((unsigned long)((id) | ((bank) << 4) | ((cmd) << 8)))
+#define MTK_M4U_LEGACY_SEC_BACKUP	7U
+#define MTK_M4U_LEGACY_SEC_RESTORE	8U
+
+static int mtk_iommu_legacy_bk_smc(uint32_t id, u32 legacy_cmd)
+{
+	struct arm_smccc_res res;
+	unsigned long cmd = MTK_M4U_LEGACY_CMD(id, MTK_M4U_LEGACY_BANK_COUNT,
+					       legacy_cmd);
+	int ret;
+
+	arm_smccc_smc(MTK_M4U_LEGACY_SMC, cmd, 0, 0, 0, 0, 0, 0, &res);
+	ret = (int)res.a0;
+	if (ret)
+		pr_err("%s, legacy iommu call fail, id:%u, cmd:0x%lx, ret:%d\n",
+		       __func__, id, cmd, ret);
+	else
+		pr_info_once("legacy M4U secure bank SMC 0x%lx ok (cmd:0x%lx)\n",
+			     (unsigned long)MTK_M4U_LEGACY_SMC, cmd);
+
+	return ret ? SMC_IOMMU_FAIL : SMC_IOMMU_SUCCESS;
+}
+
 int mtk_iommu_secure_bk_backup_by_atf(uint32_t type, uint32_t id)
 {
 	int ret;
 	unsigned long cmd = IOMMU_ATF_SET_CMD(type, id, IOMMU_BK4, SECURE_BANK_BACKUP);
 
 	ret = mtk_iommu_atf_call(type, id, IOMMU_BK4, cmd, 0, 0, 0, 0, 0, 0);
+	if (ret == SMC_IOMMU_NONSUPPORT && type == MM_IOMMU && id == DISP_IOMMU)
+		return mtk_iommu_legacy_bk_smc(id, MTK_M4U_LEGACY_SEC_BACKUP);
 	if (ret && ret != SMC_IOMMU_NONSUPPORT) {
 		pr_err("%s, iommu call is fail, type:%u, id:%u, cmd:0x%lx\n",
 			__func__, type, id, cmd);
@@ -188,6 +222,8 @@ int mtk_iommu_secure_bk_restore_by_atf(uint32_t type, uint32_t id)
 	unsigned long cmd = IOMMU_ATF_SET_CMD(type, id, IOMMU_BK4, SECURE_BANK_RESTORE);
 
 	ret = mtk_iommu_atf_call(type, id, IOMMU_BK4, cmd, 0, 0, 0, 0, 0, 0);
+	if (ret == SMC_IOMMU_NONSUPPORT && type == MM_IOMMU && id == DISP_IOMMU)
+		return mtk_iommu_legacy_bk_smc(id, MTK_M4U_LEGACY_SEC_RESTORE);
 	if (ret && ret != SMC_IOMMU_NONSUPPORT) {
 		pr_err("%s, iommu call is fail, type:%u, id:%u, cmd:0x%lx\n",
 			__func__, type, id, cmd);

@@ -260,8 +260,8 @@ static int m4u_gz_exec_session(struct m4u_gz_sec_context *ctx)
 		       ctx->gz_m4u_msg->cmd, ret);
 		goto exit;
 	}
-	pr_info("[MTEE]%s, cmd:0x%x get_resp\n", __func__,
-		ctx->gz_m4u_msg->cmd);
+	pr_info("[MTEE]%s, cmd:0x%x get_resp (rsp=%u)\n", __func__,
+		ctx->gz_m4u_msg->cmd, ctx->gz_m4u_msg->rsp);
 
 exit:
 	return ret;

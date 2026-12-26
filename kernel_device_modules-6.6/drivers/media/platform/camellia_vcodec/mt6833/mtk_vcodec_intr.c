@@ -71,11 +71,47 @@ irqreturn_t mtk_vcodec_dec_irq_handler(int irq, void *priv)
 		MTK_VDEC_IRQ_CFG_REG;
 
 	ctx = mtk_vcodec_get_curr_ctx(dev, 0);
+	if (!ctx)
+		return IRQ_NONE;
 
 	if (ctx->dec_params.svp_mode) {
-		mtk_v4l2_debug(4, "svp_mode %d don't handle",
-			ctx->dec_params.svp_mode);
-		return IRQ_HANDLED;
+		static u32 svp_unexp_cnt;
+
+		cg_status = readl(dev->dec_reg_base[0]);
+		dec_done_status = readl(vdec_misc_addr);
+		if ((cg_status & MTK_VDEC_HW_ACTIVE) == 0 &&
+		    (dec_done_status & MTK_VDEC_IRQ_STATUS_DEC_SUCCESS) ==
+		    MTK_VDEC_IRQ_STATUS_DEC_SUCCESS) {
+			svp_unexp_cnt = 0;
+			ctx->irq_status = dec_done_status;
+			/*
+			 * Defer clearing VDEC_MISC on the first IRQ of each
+			 * frame so GenieZone (sharing the VDEC IRQ) observes
+			 * DEC_SUCCESS in SMCF_SC_NOP, then clear it on the
+			 * repeat IRQ after SMCF_SC_NOP returns.
+			 */
+			if (ctx->svp_irq_deferred) {
+				writel((dec_done_status | MTK_VDEC_IRQ_CFG), vdec_misc_addr);
+				writel((readl(vdec_misc_addr) & ~MTK_VDEC_IRQ_CLR), vdec_misc_addr);
+				ctx->svp_irq_deferred = false;
+			} else {
+				ctx->svp_irq_deferred = true;
+			}
+			wake_up_dec_ctx(ctx);
+			return IRQ_HANDLED;
+		}
+		svp_unexp_cnt++;
+		if ((svp_unexp_cnt >= 8 && (dec_done_status & MTK_VDEC_IRQ_STATUS_DEC_SUCCESS)) ||
+		    (svp_unexp_cnt >= 32 && dec_done_status != 0)) {
+			mtk_v4l2_debug(2, "[VDEC-SVP] storm-clear #%u cg=0x%x status=0x%x",
+				       svp_unexp_cnt, cg_status, dec_done_status);
+			writel((dec_done_status | MTK_VDEC_IRQ_CFG), vdec_misc_addr);
+			writel((readl(vdec_misc_addr) & ~MTK_VDEC_IRQ_CLR), vdec_misc_addr);
+			ctx->svp_irq_deferred = false;
+			svp_unexp_cnt = 0;
+			return IRQ_HANDLED;
+		}
+		return IRQ_NONE;
 	}
 
 	/* check if HW active or not */

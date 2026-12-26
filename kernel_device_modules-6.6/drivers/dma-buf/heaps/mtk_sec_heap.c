@@ -164,8 +164,11 @@ struct mtk_sec_heap_buffer {
 static struct secure_heap_page *mtk_sec_heap_page;
 static u32 mtk_sec_page_count;
 
-static struct secure_heap_region *mtk_sec_heap_region;
+#define MTK_SEC_MAX_REGION_HEAPS 16
+static struct secure_heap_region mtk_sec_heap_region[MTK_SEC_MAX_REGION_HEAPS];
 static u32 mtk_sec_region_count;
+static bool mtk_sec_heap_ready;
+static DEFINE_MUTEX(mtk_sec_region_lock);
 
 /* function declare */
 static int is_region_base_dmabuf(const struct dma_buf *dmabuf);
@@ -2028,43 +2031,45 @@ int dmabuf_to_tmem_type(const struct dma_buf *dmabuf, u32 *sec_hdl)
 EXPORT_SYMBOL_GPL(dmabuf_to_tmem_type);
 #endif
 
-static int mtk_region_heap_create(void)
+static int mtk_region_heap_add_one(struct secure_heap_region *region)
 {
 	struct dma_heap_export_info exp_info = {0};
-	int i = 0, j, ret;
+	int j, ret;
 
-	/* region base & page base use same heap show */
 	exp_info.priv = (void *)&mtk_sec_heap_priv;
-
-	/* No need pagepool for secure heap */
 	exp_info.ops = &sec_heap_region_ops;
 
-	for (i = 0; i < mtk_sec_region_count; i++) {
-		for (j = REGION_HEAP_NORMAL; j < REGION_TYPE_NUM; j++) {
-			if (!mtk_sec_heap_region[i].heap_name[j])
-				continue;
-			exp_info.name = mtk_sec_heap_region[i].heap_name[j];
-			mtk_sec_heap_region[i].heap[j] = dma_heap_add(&exp_info);
-			if (IS_ERR(mtk_sec_heap_region[i].heap[j]))
-				return PTR_ERR(mtk_sec_heap_region[i].heap[j]);
+	for (j = REGION_HEAP_NORMAL; j < REGION_TYPE_NUM; j++) {
+		if (!region->heap_name[j])
+			continue;
+		exp_info.name = region->heap_name[j];
+		region->heap[j] = dma_heap_add(&exp_info);
+		if (IS_ERR(region->heap[j]))
+			return PTR_ERR(region->heap[j]);
 
-			ret = dma_set_mask_and_coherent(
-				mtk_sec_heap_region[i].heap_dev,
-				DMA_BIT_MASK(34));
-			if (ret) {
-				dev_info(
-					mtk_sec_heap_region[i].heap_dev,
-					"dma_set_mask_and_coherent failed: %d\n",
-					ret);
-				return ret;
-			}
-			mutex_init(&mtk_sec_heap_region[i].heap_lock);
-
-			pr_info("%s add heap[%s][%d] dev:%s, success\n",
-				__func__, exp_info.name,
-				mtk_sec_heap_region[i].tmem_type,
-				dev_name(mtk_sec_heap_region[i].heap_dev));
+		ret = dma_set_mask_and_coherent(region->heap_dev, DMA_BIT_MASK(34));
+		if (ret) {
+			dev_info(region->heap_dev,
+				 "dma_set_mask_and_coherent failed: %d\n", ret);
+			return ret;
 		}
+		mutex_init(&region->heap_lock);
+
+		pr_info("%s add heap[%s][%d] dev:%s, success\n",
+			__func__, exp_info.name, region->tmem_type,
+			dev_name(region->heap_dev));
+	}
+	return 0;
+}
+
+static int mtk_region_heap_create(void)
+{
+	int i, ret;
+
+	for (i = 0; i < mtk_sec_region_count; i++) {
+		ret = mtk_region_heap_add_one(&mtk_sec_heap_region[i]);
+		if (ret)
+			return ret;
 	}
 
 	return 0;
@@ -2081,10 +2086,43 @@ static int mtk_dma_heap_config_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	ret = mtk_dma_heap_config_parse(&pdev->dev, heap_config);
-	if (ret)
+	if (ret) {
+		kfree(heap_config);
 		return ret;
+	}
 
+	mutex_lock(&mtk_sec_region_lock);
+	if (mtk_sec_heap_ready) {
+		if (heap_config->heap_type == DMA_HEAP_MTK_SEC_REGION &&
+		    mtk_sec_region_count < MTK_SEC_MAX_REGION_HEAPS) {
+			struct secure_heap_region *r =
+				&mtk_sec_heap_region[mtk_sec_region_count];
+			memset(r, 0, sizeof(*r));
+			r->heap_type = REGION_BASE;
+			r->tmem_type = heap_config->trusted_mem_type;
+			r->heap_dev = heap_config->dev;
+			r->iommu_dev = mtk_smmu_get_shared_device(heap_config->dev);
+			r->heap_name[REGION_HEAP_NORMAL] = heap_config->heap_name;
+			r->heap_name[REGION_HEAP_ALIGN] =
+				heap_config->region_heap_align_name;
+			ret = mtk_region_heap_add_one(r);
+			if (!ret) {
+				smp_wmb();
+				mtk_sec_region_count++;
+				pr_info("%s late-registered region heap[%s] (idx=%u)\n",
+					__func__, heap_config->heap_name,
+					mtk_sec_region_count - 1);
+			}
+			kfree(heap_config);
+			mutex_unlock(&mtk_sec_region_lock);
+			return ret;
+		}
+		kfree(heap_config);
+		mutex_unlock(&mtk_sec_region_lock);
+		return 0;
+	}
 	list_add(&heap_config->list_node, &secure_heap_config_data);
+	mutex_unlock(&mtk_sec_region_lock);
 	return 0;
 }
 
@@ -2160,13 +2198,11 @@ static int mtk_dma_heap_config_alloc(void)
 	if (!mtk_sec_heap_page)
 		goto alloc_page_fail;
 
-	mtk_sec_heap_region = kcalloc(mtk_sec_region_count, sizeof(*mtk_sec_heap_region),
-				      GFP_KERNEL);
-	if (!mtk_sec_heap_region)
-		goto alloc_region_fail;
+	if (mtk_sec_region_count > MTK_SEC_MAX_REGION_HEAPS)
+		mtk_sec_region_count = MTK_SEC_MAX_REGION_HEAPS;
 
 	memset(mtk_sec_heap_page, 0, sizeof(*mtk_sec_heap_page) * mtk_sec_page_count);
-	memset(mtk_sec_heap_region, 0, sizeof(*mtk_sec_heap_region) * mtk_sec_region_count);
+	memset(mtk_sec_heap_region, 0, sizeof(mtk_sec_heap_region));
 
 	list_for_each_entry_safe(heap_config, temp_config, &secure_heap_config_data, list_node) {
 		if (heap_config->heap_type == DMA_HEAP_MTK_SEC_PAGE && i < mtk_sec_page_count) {
@@ -2194,10 +2230,6 @@ static int mtk_dma_heap_config_alloc(void)
 	}
 
 	return 0;
-
-alloc_region_fail:
-	kfree(mtk_sec_heap_page);
-	mtk_sec_heap_page = NULL;
 
 alloc_page_fail:
 	mtk_sec_page_count = 0;
@@ -2279,23 +2311,29 @@ static int __init mtk_sec_heap_init(void)
 		return ret;
 	}
 
+	mutex_lock(&mtk_sec_region_lock);
 	ret = mtk_dma_heap_config_alloc();
 	if (ret) {
+		mutex_unlock(&mtk_sec_region_lock);
 		pr_info("%s secure heap alloc failed\n", __func__);
 		goto err;
 	}
 
 	ret = mtk_page_heap_create();
 	if (ret) {
+		mutex_unlock(&mtk_sec_region_lock);
 		pr_info("%s page_base_heap_create failed\n", __func__);
 		goto err;
 	}
 
 	ret = mtk_region_heap_create();
 	if (ret) {
+		mutex_unlock(&mtk_sec_region_lock);
 		pr_info("%s region_base_heap_create failed\n", __func__);
 		goto err;
 	}
+	mtk_sec_heap_ready = true;
+	mutex_unlock(&mtk_sec_region_lock);
 
 	pr_info("%s-\n", __func__);
 
@@ -2311,12 +2349,11 @@ err:
 static void __exit mtk_sec_heap_exit(void)
 {
 	kfree(mtk_sec_heap_page);
-	kfree(mtk_sec_heap_region);
 
 	platform_driver_unregister(&mtk_dma_heap_config_driver);
 }
 
-MODULE_SOFTDEP("pre: apusys");
+MODULE_SOFTDEP("pre: apusys mtk_iommu");
 module_init(mtk_sec_heap_init);
 module_exit(mtk_sec_heap_exit);
 MODULE_IMPORT_NS(DMA_BUF);

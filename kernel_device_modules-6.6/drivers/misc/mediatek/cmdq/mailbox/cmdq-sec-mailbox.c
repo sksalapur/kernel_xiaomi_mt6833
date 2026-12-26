@@ -988,15 +988,26 @@ static s32 cmdq_sec_fill_iwc_msg(struct cmdq_sec_context *context,
 	iwc_msg->command.resetExecCnt = task->resetExecCnt;
 
 	if (data->addrMetadataCount) {
-		struct iwcCmdqAddrMetadata_t *addr;
+		const struct cmdq_sec_addr_meta *src =
+			(const struct cmdq_sec_addr_meta *)(unsigned long)data->addrMetadatas;
+		struct iwcCmdqAddrMetadata_t *dst =
+			iwc_msg->command.metadata.addrList;
+		u32 cnt = min_t(u32, data->addrMetadataCount,
+				CMDQ_IWC_MAX_ADDR_LIST_LENGTH);
 
-		iwc_msg->command.metadata.addrListLength =
-			data->addrMetadataCount;
-		memcpy(iwc_msg->command.metadata.addrList,
-			(u32 *)(unsigned long)data->addrMetadatas,
-			data->addrMetadataCount * sizeof(*addr));
-
-		addr = iwc_msg->command.metadata.addrList;
+		iwc_msg->command.metadata.addrListLength = cnt;
+		for (i = 0; i < cnt; i++) {
+			dst[i].instrIndex = src[i].instrIndex;
+			dst[i].type = src[i].type;
+			dst[i].baseHandle = src[i].baseHandle;
+			dst[i].blockOffset = src[i].blockOffset;
+			dst[i].offset = src[i].offset;
+			dst[i].size = src[i].size;
+			dst[i].port = src[i].port;
+			dst[i].sec_id = src[i].sec_id;
+			dst[i].useSecIdinMeta = src[i].useSecIdinMeta;
+			dst[i].ionFd = src[i].ionFd;
+		}
 	}
 	iwc_msg->command.metadata.enginesNeedDAPC = data->enginesNeedDAPC;
 	iwc_msg->command.metadata.enginesNeedPortSecurity =
