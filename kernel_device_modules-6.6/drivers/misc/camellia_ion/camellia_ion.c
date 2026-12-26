@@ -16,6 +16,7 @@
 #include <linux/scatterlist.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
+#include "mtk_heap.h"
 
 
 #define ION_IOC_MAGIC		'I'
@@ -148,6 +149,7 @@ enum {
 #define ION_HEAP_TYPE_MULTIMEDIA		10
 #define ION_HEAP_TYPE_FB			11
 #define ION_HEAP_TYPE_MULTIMEDIA_FOR_CAMERA	12
+#define ION_HEAP_TYPE_MULTIMEDIA_SEC		13
 #define ION_HEAP_TYPE_MULTIMEDIA_2D_FR		17
 #define CION_HEAP_ID_MM_UNCACHED		31
 #define ION_MM_DBG_NAME_LEN			48
@@ -274,6 +276,7 @@ static const struct cion_heap cion_heaps[] = {
 	{ "system",		ION_HEAP_TYPE_SYSTEM,		ION_HEAP_TYPE_SYSTEM },
 	{ "mtk_mm",		ION_HEAP_TYPE_MULTIMEDIA,	ION_HEAP_TYPE_MULTIMEDIA },
 	{ "mtk_mm-uncached",	CION_HEAP_ID_MM_UNCACHED,	ION_HEAP_TYPE_MULTIMEDIA },
+	{ "mtk_svp_region",	ION_HEAP_TYPE_MULTIMEDIA_SEC,	ION_HEAP_TYPE_MULTIMEDIA_SEC },
 };
 
 static const char *cion_modern_heap(u32 heap_id_mask)
@@ -290,6 +293,8 @@ static const char *cion_legacy_heap(u32 heap_id_mask, u32 flags)
 {
 	bool cached = flags & ION_FLAG_CACHED;
 
+	if (heap_id_mask & BIT(ION_HEAP_TYPE_MULTIMEDIA_SEC))
+		return "mtk_svp_region";
 	if (heap_id_mask & (BIT(ION_HEAP_TYPE_MULTIMEDIA) | BIT(ION_HEAP_TYPE_FB) |
 			    BIT(ION_HEAP_TYPE_MULTIMEDIA_FOR_CAMERA)))
 		return cached ? "mtk_mm" : "mtk_mm-uncached";
@@ -656,6 +661,20 @@ static long cion_sys(struct cion_client *c, void __user *uarg, bool compat)
 		h = idr_find(&c->handles, handle);
 		if (!h)
 			return -EINVAL;
+		if (is_mtk_sec_heap_dmabuf(h->buf)) {
+			u64 sec_hdl = dmabuf_to_secure_handle(h->buf);
+
+			if (!sec_hdl || (compat && sec_hdl > U32_MAX))
+				return -EINVAL;
+			if (compat) {
+				u.d32.get_phys.phy_addr = (u32)sec_hdl;
+				u.d32.get_phys.len = h->buf->size;
+			} else {
+				u.d64.get_phys.phy_addr = sec_hdl;
+				u.d64.get_phys.len = h->buf->size;
+			}
+			break;
+		}
 		ret = cion_handle_iova(h, h->configured ? h->module_id : 0, &iova);
 		if (ret)
 			return ret;
@@ -707,6 +726,9 @@ static long cion_custom(struct cion_client *c, u32 cmd, void __user *arg, bool c
 		return cion_sys(c, arg, compat);
 	case ION_CMD_MULTIMEDIA:
 		return cion_mm(c, arg, compat);
+	case ION_CMD_MULTIMEDIA_SEC:
+		/* Matches stock MTK 4.14 _ion_ioctl(): no-op returning 0. */
+		return 0;
 	default:
 		return -EINVAL;
 	}

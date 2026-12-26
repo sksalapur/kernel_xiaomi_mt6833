@@ -14,6 +14,10 @@
 #include <linux/kernel.h>
 #include <linux/kthread.h>
 #include <linux/module.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
+#include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/proc_fs.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
@@ -465,6 +469,43 @@ static int mtee_free(u64 sec_handle, u8 *owner, u32 id, void *peer_data,
 	return TMEM_OK;
 }
 
+static struct platform_device *m4u_svp_pdev;
+static int m4u_svp_refcnt;
+
+static void mtee_m4u_pm_get(void)
+{
+	struct device_node *np;
+	struct platform_device *pdev;
+
+	if (m4u_svp_refcnt == 0) {
+		np = of_find_compatible_node(NULL, NULL, "mediatek,mt6833-m4u");
+		if (!np)
+			return;
+		pdev = of_find_device_by_node(np);
+		of_node_put(np);
+		if (!pdev)
+			return;
+		if (pm_runtime_resume_and_get(&pdev->dev) < 0) {
+			put_device(&pdev->dev);
+			return;
+		}
+		m4u_svp_pdev = pdev;
+	}
+	m4u_svp_refcnt++;
+}
+
+static void mtee_m4u_pm_put(void)
+{
+	if (m4u_svp_refcnt <= 0)
+		return;
+	m4u_svp_refcnt--;
+	if (m4u_svp_refcnt == 0 && m4u_svp_pdev) {
+		pm_runtime_put_sync(&m4u_svp_pdev->dev);
+		put_device(&m4u_svp_pdev->dev);
+		m4u_svp_pdev = NULL;
+	}
+}
+
 static int mtee_mem_reg_add(u64 pa, u32 size, void *peer_data, void *dev_desc)
 {
 	int ret;
@@ -502,6 +543,13 @@ static int mtee_mem_reg_add(u64 pa, u32 size, void *peer_data, void *dev_desc)
 
 	pr_info("[%d] MTEE append reg mem PASS: PA=0x%llx, size=0x%x\n",
 				mtee_dev_desc->kern_tmem_type, pa, size);
+
+	/*
+	 * Keep DISP/MM IOMMU (14016000.iommu) powered while secure memory is
+	 * active: stock BL31 lacks 6.6's ATF secure-bank backup/restore, so
+	 * runtime-suspending the IOMMU wipes M4U secure settings mid-session.
+	 */
+	mtee_m4u_pm_get();
 
 	if (mtee_dev_desc->notify_remote && mtee_dev_desc->notify_remote_fn) {
 		ret = mtee_dev_desc->notify_remote_fn(
@@ -585,6 +633,8 @@ static int mtee_mem_reg_remove(void *peer_data, void *dev_desc)
 		pr_info("[%d] tmem_ffa_heap[%d] destroy PASS\n",
 				mtee_dev_desc->kern_tmem_type, mtee_dev_desc->mtee_chunks_id);
 	}
+
+	mtee_m4u_pm_put();
 
 	MTEE_SESSION_UNLOCK();
 

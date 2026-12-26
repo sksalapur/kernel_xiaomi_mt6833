@@ -260,6 +260,7 @@ static const struct of_device_id of_disp_sec_match_tbl[] = {
 	},
 	{}
 };
+MODULE_DEVICE_TABLE(of, of_disp_sec_match_tbl);
 
 static struct platform_driver disp_sec_drv = {
 	.probe = disp_sec_probe,
@@ -284,14 +285,21 @@ int mtk_disp_mtee_domain_enable(struct cmdq_pkt *handle, struct mtk_ddp_comp *co
 		return true;
 	}
 	sec_id = mtk_fb_get_sec_id(comp->fb);
-	ret = of_property_read_u32_index(comp->dev->of_node,
-				"iommus", 1, &port);
-	if (ret < 0) {
-		DDPMSG("%s, %d, parse iommus port fail, ret = %d, port = %d, sec_id = %d\n",
-				__func__, __LINE__, ret,  port, sec_id);
+	if (comp->mtk_crtc && comp->mtk_crtc->base.dev &&
+	    ((struct mtk_drm_private *)comp->mtk_crtc->base.dev->dev_private)->data->mmsys_id ==
+	    MMSYS_MT6833) {
+		/* Stock camellian-t-oss (MIUI 14) / camellia-r-oss passes port=0 for secure layers. */
 		port = 0;
+	} else {
+		ret = of_property_read_u32_index(comp->dev->of_node,
+					"iommus", 1, &port);
+		if (ret < 0) {
+			DDPMSG("%s, %d, parse iommus port fail, ret = %d, port = %d, sec_id = %d\n",
+					__func__, __LINE__, ret,  port, sec_id);
+			port = 0;
+		}
+		port &= (unsigned int)GET_M4U_PORT;
 	}
-	port &= (unsigned int)GET_M4U_PORT;
 	DDPINFO("%s, %d, port = %d, sec_id = %d\n", __func__, __LINE__, port, sec_id);
 	cmdq_sec_pkt_write_reg_disp(handle, regs_addr, lye_addr,
 				CMDQ_IWC_H_2_MVA, offset, size, port, sec_id);
@@ -505,13 +513,13 @@ static int disp_mtee_probe(struct platform_device *pdev)
 
 	DDPINFO("%s+\n", __func__);
 
-	if (IS_ERR_OR_NULL(disp_mtee_cb.dev))
-		DDPPR_ERR("mtee_probe:invalid dev\n");
-	else {
-		if (_drm_crtc_sec_create(disp_mtee_cb.dev, dev) < 0) {
-			DDPPR_ERR("%s:create sec crtc failed\n", __func__);
-			return -1;
-		}
+	if (IS_ERR_OR_NULL(disp_mtee_cb.dev)) {
+		DDPINFO("mtee_probe: disp_mtee_cb.dev not ready, deferring\n");
+		return -EPROBE_DEFER;
+	}
+	if (_drm_crtc_sec_create(disp_mtee_cb.dev, dev) < 0) {
+		DDPPR_ERR("%s:create sec crtc failed\n", __func__);
+		return -1;
 	}
 
 	ret = mtk_drm_disp_mtee_cb_init();
@@ -532,6 +540,7 @@ static const struct of_device_id of_disp_mtee_match_tbl[] = {
 	},
 	{}
 };
+MODULE_DEVICE_TABLE(of, of_disp_mtee_match_tbl);
 
 static struct platform_driver disp_mtee_drv = {
 	.probe = disp_mtee_probe,

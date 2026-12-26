@@ -76,7 +76,7 @@ enum m4u_cmd {
 	CMD_M4UTY_GET_SEC_MEM,
 };
 
-#define GZ_M4U_MAX_MEM_CHUNK_NR 3
+#define GZ_M4U_MAX_MEM_CHUNK_NR 2
 
 struct m4u_sec_mem_param {
 	uint64_t pa[GZ_M4U_MAX_MEM_CHUNK_NR];

@@ -16,7 +16,9 @@
 #include <media/v4l2-event.h>
 #include <media/v4l2-mem2mem.h>
 #include <media/videobuf2-dma-contig.h>
+#include <media/videobuf2-memops.h>
 #include <linux/delay.h>
+#include "mtk_heap.h"
 
 #include "mtk_vcodec_drv.h"
 #include "mtk_vcodec_dec.h"
@@ -42,6 +44,68 @@ static unsigned int default_cap_fmt_idx;
 #define NUM_FORMATS ARRAY_SIZE(mtk_video_formats)
 #ifdef CONFIG_VB2_MEDIATEK_DMA_CONTIG
 static struct vb2_mem_ops vdec_ion_dma_contig_memops;
+#else
+/* Must stay in sync with drivers/media/common/videobuf2/videobuf2-dma-contig.c */
+struct camellia_vb2_dc_buf {
+	struct device			*dev;
+	void				*vaddr;
+	unsigned long			size;
+	void				*cookie;
+	dma_addr_t			dma_addr;
+	unsigned long			attrs;
+	enum dma_data_direction		dma_dir;
+	struct sg_table			*dma_sgt;
+	struct frame_vector		*vec;
+
+	/* MMAP related */
+	struct vb2_vmarea_handler	handler;
+	refcount_t			refcount;
+	struct sg_table			*sgt_base;
+
+	/* DMABUF related */
+	struct dma_buf_attachment	*db_attach;
+
+	struct vb2_buffer		*vb;
+	void				*alloc_context;
+	bool				non_coherent_mem;
+};
+
+static struct vb2_mem_ops camellia_vdec_dc_memops;
+
+static int camellia_vdec_dc_map_dmabuf(void *mem_priv)
+{
+	struct camellia_vb2_dc_buf *buf = mem_priv;
+
+	if (buf->db_attach && is_mtk_sec_heap_dmabuf(buf->db_attach->dmabuf)) {
+		if (WARN_ON(buf->dma_addr))
+			return 0;
+		buf->dma_addr = dmabuf_to_secure_handle(buf->db_attach->dmabuf);
+		buf->dma_sgt = NULL;
+		buf->vaddr = NULL;
+		if (!buf->dma_addr) {
+			mtk_v4l2_err("dmabuf_to_secure_handle returned 0\n");
+			return -EINVAL;
+		}
+		return 0;
+	}
+	return vb2_dma_contig_memops.map_dmabuf(mem_priv);
+}
+
+static void camellia_vdec_dc_unmap_dmabuf(void *mem_priv)
+{
+	struct camellia_vb2_dc_buf *buf = mem_priv;
+
+	if (buf->db_attach && is_mtk_sec_heap_dmabuf(buf->db_attach->dmabuf)) {
+		if (buf->vaddr) {
+			dma_buf_vunmap(buf->db_attach->dmabuf, buf->vaddr);
+			buf->vaddr = NULL;
+		}
+		buf->dma_addr = 0;
+		buf->dma_sgt = NULL;
+		return;
+	}
+	vb2_dma_contig_memops.unmap_dmabuf(mem_priv);
+}
 #endif
 
 static void get_supported_format(struct mtk_vcodec_ctx *ctx)
@@ -3057,8 +3121,11 @@ int mtk_vcodec_dec_queue_init(void *priv, struct vb2_queue *src_vq,
 	src_vq->mem_ops         = &vdec_ion_dma_contig_memops;
 	mtk_v4l2_debug(4, "src_vq use mtk_dma_contig_memops");
 #else
-	src_vq->mem_ops         = &vb2_dma_contig_memops;
-	mtk_v4l2_debug(4, "src_vq use vb2_dma_contig_memops");
+	camellia_vdec_dc_memops = vb2_dma_contig_memops;
+	camellia_vdec_dc_memops.map_dmabuf = camellia_vdec_dc_map_dmabuf;
+	camellia_vdec_dc_memops.unmap_dmabuf = camellia_vdec_dc_unmap_dmabuf;
+	src_vq->mem_ops         = &camellia_vdec_dc_memops;
+	mtk_v4l2_debug(4, "src_vq use camellia_vdec_dc_memops");
 #endif
 	src_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
 	src_vq->lock            = &ctx->dev->dev_mutex;
@@ -3081,8 +3148,8 @@ int mtk_vcodec_dec_queue_init(void *priv, struct vb2_queue *src_vq,
 	dst_vq->mem_ops         = &vdec_ion_dma_contig_memops;
 	mtk_v4l2_debug(4, "dst_vq use mtk_dma_contig_memops");
 #else
-	dst_vq->mem_ops         = &vb2_dma_contig_memops;
-	mtk_v4l2_debug(4, "dst_vq use vb2_dma_contig_memops");
+	dst_vq->mem_ops         = &camellia_vdec_dc_memops;
+	mtk_v4l2_debug(4, "dst_vq use camellia_vdec_dc_memops");
 #endif
 	dst_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
 	dst_vq->lock            = &ctx->dev->dev_mutex;
