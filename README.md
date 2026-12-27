@@ -4,7 +4,7 @@ Linux **`6.6.30`** (`android15-6.6` GKI) kernel tree for **Redmi Note 10 5G / Re
 
 [![Telegram Support](https://img.shields.io/badge/Telegram_Support-Camellia_Lab-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/camellia_builds_by_sks)
 
-> **Upstream Provenance:** This repository is a **transparent downstream fork** of **[SantiPT007/kernel_xiaomi_mt6833](https://github.com/SantiPT007/kernel_xiaomi_mt6833)** (`camellia-6.6`, base tag `camellia-6.6-r2.0`, commit `12ed2c55f`), preserving full git commit history and original author attribution. All core 6.6 GKI bring-up and MT6833 driver fixes belong to **SantiPT007** and upstream contributors (see [Credits](#credits)); this fork carries targeted downstream fixes for **VoltageOS 17**, **Clang 18–20 (`clang-r547379`)** compatibility, **recovery touchscreen support**, and the **`FLUX`** production configuration (`6.6.30-Flux-v1.2` / `6.6.30-Flux-KSU-v1.2`).
+> **Upstream Provenance:** This repository is a **transparent downstream fork** of **[SantiPT007/kernel_xiaomi_mt6833](https://github.com/SantiPT007/kernel_xiaomi_mt6833)** (`camellia-6.6`, base tag `camellia-6.6-r2.0`, commit `12ed2c55f`), preserving full git commit history and original author attribution. All core 6.6 GKI bring-up and MT6833 driver fixes belong to **SantiPT007** and upstream contributors (see [Credits](#credits)); this fork carries targeted downstream fixes for **VoltageOS 17**, **Clang 18–20 (`clang-r547379`)** compatibility, **recovery touchscreen support**, and the **`FLUX`** production configuration (`6.6.30-Flux-v1.3` / `6.6.30-Flux-KSU-v1.3`).
 
 ---
 
@@ -125,6 +125,15 @@ Moving from the original **Linux 4.14** kernel (launched in 2017) to **`FLUX` (L
   - **Verified live on `M2103K19I` (256 GB SDXC card):** `mmc0: new ultra high speed SDR104 SDXC card at address aaaa`, `sclk: 191999939` (`192 MHz`), `msdc tune pass (maxlen:42 final:14)`, `mmcblk0: mmc0:aaaa SD256 238 GiB` (`p1`/`p2` detected). *(Pair with ROM `fstab.mt6833` matching `/devices/platform/11240000.mmc*` alongside `externdevice*` so Android `vold` exposes the card.)*
   - **Build config:** `FLUX_VERSION=v1.2`, `CONFIG_LOCALVERSION="-Flux-v1.2"`, `CONFIG_LTO_NONE=y`, `CONFIG_SLAB_FREELIST_HARDENED=n`, `CONFIG_NR_CPUS=8`.
 
+- **`flux-6.6-v1.3` (`e7a5ce910`) — Widevine L1 (`SVP_ON_MTEE`) Hardware Playback Fix**
+  - Single atomic commit covering `mtk_sec_heap`, `iommu_gz_sec` / `iommu_pseudo`, `iommu_secure` (legacy `0xC20002B0` secure bank backup/restore `0x750`/`0x850`), `trusted_mem` (`mtee_ops`), `camellia_ion`, `camellia_vcodec`, `mtk_disp_sec` (`280` modules total in `camellia/ramdisk-modules.txt`), and `cmdq-sec-mailbox` for stock MIUI 14 firmware (`V14.0.6.0.TKSMIXM`, GenieZone `SVP_ON_MTEE`).
+  - **Verified live on `M2103K19I` (VoltageOS 6.4):**
+    - **JioHotstar (`in.startv.hotstar`) *Avengers: Endgame*:** `c2.mtk.avc.decoder.secure`, `1280x720`, `crypto=1`, `1493/1481` frames, including clean playback after 15–22s screen-lock/unlock cycles (`0` `M4U_L4_VDEC_VLD_EXT` faults).
+    - **Chrome (`HW_SECURE_ALL`):** AVC & VP9 (`768x576`, `crypto=1`, `0` dropped).
+    - **Standalone `SurfaceView` (`HW_SECURE_ALL`):** `25.00 fps` locked, `0` dropped, `0` OVL0 `EMI_MPU` faults.
+    - **MIUI 14 Camera:** photo and video verified unaffected.
+  - **Build config:** `FLUX_VERSION=v1.3`, `CONFIG_LOCALVERSION="-Flux-v1.3"`, `CONFIG_LTO_NONE=y`, `CONFIG_SLAB_FREELIST_HARDENED=n`, `CONFIG_NR_CPUS=8`.
+
 *(See the [plain-English comparison & verified metrics table](#measured-results-on-device-m2103k19i-voltageos-64) at the top of this README.)*
 
 ---
@@ -143,7 +152,7 @@ Outputs are written under `out/kernel/`:
 
 ### Packaging (`boot.img` / AnyKernel3) Gotchas
 1. **Use `fdtoverlay` (NOT AOSP `ufdt_apply_overlay`):** Build and use `out/kernel/scripts/dtc/dtc` + `out/kernel/scripts/dtc/fdtoverlay` when merging `mt6833.dtb` and `camellia.dtbo`. `ufdt_apply_overlay` drops root-level overlay nodes (`mt_charger`, `xiaomi_touch`, `disp_leds`, `soter-shared-mem`).
-2. **Stage all 279 canonical modules:** Use [`camellia/ramdisk-modules.txt`](camellia/ramdisk-modules.txt) (`279` modules — upstream's `272` including `mali_kbase_mt6833_r49.ko`, `mtu3.ko`, `pwm-mtk-disp.ko`, `xhci-mtk-hcd-v2.ko`, `mt635x-auxadc.ko`, `musb_boost.ko`, `usb_boost.ko`, `mtk-dvfsrc-helper.ko`, `gzvm.ko`, plus `FLUX`'s `cpufreq_sugov_ext.ko`, `scheduler.ko`, `powerhal_cpu_ctrl.ko`, `mtk_ioctl_powerhal.ko`, `mtk_u_ether.ko`, `mtk_usb_f_rndis.ko`, and `ccci_fsm_scp.ko`). Note that `camellia/tools/select-ramdisk-modules.py` omits several of these on current DTBs.
+2. **Stage all 280 canonical modules:** Use [`camellia/ramdisk-modules.txt`](camellia/ramdisk-modules.txt) (`280` modules — upstream's `272` including `mali_kbase_mt6833_r49.ko`, `mtu3.ko`, `pwm-mtk-disp.ko`, `xhci-mtk-hcd-v2.ko`, `mt635x-auxadc.ko`, `musb_boost.ko`, `usb_boost.ko`, `mtk-dvfsrc-helper.ko`, `gzvm.ko`, plus `FLUX`'s `cpufreq_sugov_ext.ko`, `scheduler.ko`, `powerhal_cpu_ctrl.ko`, `mtk_ioctl_powerhal.ko`, `mtk_u_ether.ko`, `mtk_usb_f_rndis.ko`, `ccci_fsm_scp.ko`, and `mtk_disp_sec.ko` for Widevine L1). Note that `camellia/tools/select-ramdisk-modules.py` omits several of these on current DTBs.
 3. **Recovery touch firmware in ramdisk:** Bundle all 5 panel touch firmwares under `/lib/firmware/` in the ramdisk / AnyKernel3 module overlay so touch works in recovery before `/vendor` mounts:
    - `focaltech_ts_fw_tianma.bin`
    - `nt36672c_tm_01_ts_fw.bin`
