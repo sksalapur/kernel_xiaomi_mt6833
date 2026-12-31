@@ -145,12 +145,10 @@ mtk-dvfsrc-regulator.ko
 mtk-dvfsrc-start.ko
 mtk-dvfsrc.ko
 mtk-emi.ko
-mtk-extbuck-debug.ko
 mtk-icc-core.ko
 mtk-ise-mailbox.ko
 mtk-kpd.ko
 mtk-lpm-dbg-common-v1-legacy.ko
-mtk-lpm-dbg-mt6833-legacy.ko
 mtk-lpm-legacy.ko
 mtk-lpm-plat-v1-legacy.ko
 mtk-mbox-mailbox.ko
@@ -207,7 +205,6 @@ mtk_pd_adapter.ko
 mtk_pd_charging.ko
 mtk_picachu.ko
 mtk_ppm_v3.ko
-mtk_printk_ctrl.ko
 mtk_qos.ko
 mtk_rpmsg_mbox.ko
 mtk_sec_heap.ko

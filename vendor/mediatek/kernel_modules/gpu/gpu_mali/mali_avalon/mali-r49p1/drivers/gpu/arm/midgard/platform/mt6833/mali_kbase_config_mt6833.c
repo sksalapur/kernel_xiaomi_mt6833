@@ -486,22 +486,6 @@ static void pm_callback_runtime_off(struct kbase_device *kbdev)
     dev_dbg(kbdev->dev, "%s\n", __func__);
 }
 
-static void pm_callback_resume(struct kbase_device *kbdev)
-{
-    KBASE_PLATFORM_LOGI("%s", __func__);
-    mutex_lock(&g_mfg_lock);
-    gpu_dvfs_status_footprint(GPU_DVFS_STATUS_STEP_F);
-    mutex_unlock(&g_mfg_lock);
-}
-
-static void pm_callback_suspend(struct kbase_device *kbdev)
-{
-    KBASE_PLATFORM_LOGI("%s", __func__);
-    mutex_lock(&g_mfg_lock);
-    gpu_dvfs_status_footprint(GPU_DVFS_STATUS_STEP_E);
-    mutex_unlock(&g_mfg_lock);
-}
-
 struct kbase_pm_callback_conf pm_callbacks = {
     .power_on_callback = pm_callback_power_on,
     .power_off_callback = pm_callback_power_off,
