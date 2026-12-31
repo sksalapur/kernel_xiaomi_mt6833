@@ -1,16 +1,17 @@
 #!/bin/bash
 TC="${CLANG_BIN:?set CLANG_BIN to the bin/ of Android clang r510928 (CLANG_VERSION in build.config.constants)}"
-export PATH="$TC:$PATH"
+export PATH="$TC${PAHOLE_BIN:+:$PAHOLE_BIN}:$PATH"
 JOBS="${JOBS:-$(nproc)}"
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "JOBS must be a positive integer" >&2; exit 1; }
 R="$(cd "$(dirname "$0")/.." && pwd)"
 K=$R; DM=$R/kernel_device_modules-6.6
 FLUX_VARIANT="${FLUX_VARIANT:-base}"
-FLUX_VERSION="${FLUX_VERSION:-v1.3}"
-[[ "$FLUX_VARIANT" == "base" || "$FLUX_VARIANT" == "ksu" ]] || { echo "FLUX_VARIANT must be base or ksu" >&2; exit 1; }
+FLUX_VERSION="${FLUX_VERSION:-v1.4}"
+[[ "$FLUX_VARIANT" == "base" || "$FLUX_VARIANT" == "ksu" || "$FLUX_VARIANT" == "sukisu" ]] || { echo "FLUX_VARIANT must be base, ksu, or sukisu" >&2; exit 1; }
 O="${OUT:-$R/out-flux-$FLUX_VARIANT}/kernel"
 A=(-C "$K" O="$O" ARCH=arm64 LLVM=1 LLVM_IAS=1 KCONFIG_EXT_PREFIX="kernel_device_modules-6.6/")
 KSU_DIR="${KSU_DIR:-$R/../KernelSU}"
+SUKISU_DIR="${SUKISU_DIR:-$R/../SukiSU-Ultra}"
 ADDED_KSU_KCONFIG=0
 ADDED_KSU_LINK=0
 cleanup_ksu() {
@@ -22,10 +23,18 @@ cleanup_ksu() {
   fi
 }
 trap cleanup_ksu EXIT
-if [ "$FLUX_VARIANT" = "ksu" ]; then
-  [ -f "$KSU_DIR/kernel/Kconfig" ] || { echo "KernelSU not found at $KSU_DIR (set KSU_DIR)" >&2; exit 1; }
+if [ "$FLUX_VARIANT" = "ksu" ] || [ "$FLUX_VARIANT" = "sukisu" ]; then
+  if [ "$FLUX_VARIANT" = "sukisu" ]; then
+    ROOT_SRC="$SUKISU_DIR"
+  else
+    ROOT_SRC="$KSU_DIR"
+  fi
+  [ -f "$ROOT_SRC/kernel/Kconfig" ] || { echo "Root source not found at $ROOT_SRC" >&2; exit 1; }
+  if [ -L "$K/drivers/kernelsu" ]; then
+    rm -f "$K/drivers/kernelsu"
+  fi
   if [ ! -e "$K/drivers/kernelsu" ]; then
-    ln -s "$KSU_DIR/kernel" "$K/drivers/kernelsu"
+    ln -s "$ROOT_SRC/kernel" "$K/drivers/kernelsu"
     ADDED_KSU_LINK=1
   fi
   if ! grep -q 'drivers/kernelsu/Kconfig' "$K/drivers/Kconfig"; then
@@ -38,14 +47,16 @@ mkdir -p "$O"; : > "$O/.config"
 ( cd "$O" && make "${A[@]}" gki_defconfig > config.log 2>&1 && \
   bash "$K/scripts/kconfig/merge_config.sh" -m .config "$DM/arch/arm64/configs/mgk_64_k66_defconfig" \
      "$DM/kernel/configs/mt6833_overlay.config" "$DM/kernel/configs/sign.config" "$K/camellia/flux.config" >> config.log 2>&1 )
-"$K/scripts/config" --file "$O/.config" -d WERROR -d DEBUG_INFO_BTF -d MMC_DW -d MODULE_SIG_FORCE -d TRIM_UNUSED_KSYMS -d DEBUG_DRIVER --set-str MICROTRUST_TEE_VERSION 400 --set-str MODULE_SIG_KEY certs/signing_key.pem -d MTK_CROSS_SCHEDULER -d CSA37F71_SENSOR_NDT -d CHARGER_MT6379 -m MTK_IMGSENSOR_ISP6S_MON -e MACH_CAMERA_MT6833 --set-str CUSTOM_KERNEL_IMGSENSOR "ov48b_qtech_main_mipi_raw ov48b_aac_main_mipi_raw ov8856_ofilm_front_mipi_raw ov8856_aac_front_mipi_raw gc02m1b_qtech_depth_mipi_mono gc02m1b_aac_depth_mipi_mono hi259h_qtech_macro_mipi_raw hi259h_aac_macro_mipi_raw ov02b10_aac_macro_mipi_raw" -d DEVICE_MODULES_CHARGER_MT6370 -m CUSTOM_KERNEL_SENSORHUB -d CAMERA_PMIC_ENABLE -d MTK_LENS -d SND_SOC_SIA91XX_V3_1_0 -d DEVICE_MODULES_SND_SOC_MT6991 -m DRM_PANEL_CAMELLIA -m NFC_ST21NFC
-if [ "$FLUX_VARIANT" = "ksu" ]; then
+"$K/scripts/config" --file "$O/.config" -d WERROR -e DEBUG_INFO -e DEBUG_INFO_DWARF5 -e DEBUG_INFO_COMPRESSED_ZSTD -e DEBUG_INFO_BTF -d DEBUG_INFO_REDUCED -d MMC_DW -d MODULE_SIG_FORCE -d TRIM_UNUSED_KSYMS -d DEBUG_DRIVER --set-str MICROTRUST_TEE_VERSION 400 --set-str MODULE_SIG_KEY certs/signing_key.pem -d MTK_CROSS_SCHEDULER -d CSA37F71_SENSOR_NDT -d CHARGER_MT6379 -m MTK_IMGSENSOR_ISP6S_MON -e MACH_CAMERA_MT6833 --set-str CUSTOM_KERNEL_IMGSENSOR "ov48b_qtech_main_mipi_raw ov48b_aac_main_mipi_raw ov8856_ofilm_front_mipi_raw ov8856_aac_front_mipi_raw gc02m1b_qtech_depth_mipi_mono gc02m1b_aac_depth_mipi_mono hi259h_qtech_macro_mipi_raw hi259h_aac_macro_mipi_raw ov02b10_aac_macro_mipi_raw" -d DEVICE_MODULES_CHARGER_MT6370 -m CUSTOM_KERNEL_SENSORHUB -d CAMERA_PMIC_ENABLE -d MTK_LENS -d SND_SOC_SIA91XX_V3_1_0 -d DEVICE_MODULES_SND_SOC_MT6991 -m DRM_PANEL_CAMELLIA -m NFC_ST21NFC
+if [ "$FLUX_VARIANT" = "sukisu" ]; then
+  "$K/scripts/config" --file "$O/.config" --set-str LOCALVERSION "-Flux-SukiSU-${FLUX_VERSION}" -e KSU -d KSU_DEBUG -d KPM -e KSU_SUSFS -e KSU_SUSFS_INLINE_HOOK
+elif [ "$FLUX_VARIANT" = "ksu" ]; then
   "$K/scripts/config" --file "$O/.config" --set-str LOCALVERSION "-Flux-KSU-${FLUX_VERSION}" -e KSU -d KSU_DEBUG
 else
-  "$K/scripts/config" --file "$O/.config" --set-str LOCALVERSION "-Flux-${FLUX_VERSION}" -d KSU
+  "$K/scripts/config" --file "$O/.config" --set-str LOCALVERSION "-Flux-${FLUX_VERSION}" -d KSU -d KSU_SUSFS
 fi
 make "${A[@]}" olddefconfig >> "$O/config.log" 2>&1
-"$K/scripts/config" --file "$O/.config" -e SDCARD_FS -e PSTORE -e PSTORE_RAM -e PSTORE_CONSOLE -e PSTORE_PMSG -e PSTORE_FTRACE \
+"$K/scripts/config" --file "$O/.config" -e SDCARD_FS -e PSTORE -e PSTORE_RAM -e PSTORE_CONSOLE -e PSTORE_PMSG -d PSTORE_FTRACE \
   -e SERIAL_8250 -e SERIAL_8250_CONSOLE -e SERIAL_8250_MT6577 -e SERIAL_EARLYCON \
   --set-str CMDLINE "stack_depot_disable=on cgroup_disable=pressure bootconfig mem_sleep_default=s2idle"
 "$K/scripts/config" --file "$O/.config" -e FB -e FB_DEVICE -e DRM_FBDEV_EMULATION -d FRAMEBUFFER_CONSOLE
@@ -67,7 +78,9 @@ fi
 "$K/scripts/config" --file "$O/.config" -d MODULE_SIG_PROTECT -e MEDIATEK_ERRATUM_690001 -e MTK_SERROR_HOOK -e MTK_ORIGIN_CHANGE -d MTK_WIFI_PRODUCT -e MTK_GZ_IDLE \
   -d UBSAN -d UBSAN_TRAP -d UBSAN_SANITIZE_ALL -d KASAN -d KASAN_HW_TAGS -d KASAN_VMALLOC -d DEBUG_OBJECTS -d DEBUG_OBJECTS_TIMERS -d DEBUG_PREEMPT -d DEBUG_ATOMIC_SLEEP -d DEBUG_KMEMLEAK -d MTK_PANIC_ON_WARN \
   -d KUNIT -d DMABUF_LEGACY_TEST -d MTK_APUSYS_DEBUG -d MTK_APUSYS_VPU_DEBUG -d COMMON_CLK_MTK_FREQ_HOPPING_DEBUG -d DEBUG_STACK_USAGE \
+  -d PAGE_OWNER -d SLUB_DEBUG -d SCHEDSTATS -d SCHED_DEBUG --set-val CONSOLE_LOGLEVEL_DEFAULT 4 \
   --set-val NR_CPUS 8 --set-val SERIAL_8250_NR_UARTS 4 --set-val RCU_CPU_STALL_TIMEOUT 60 --set-val PANIC_TIMEOUT 1
+[ -z "${EXTRA_CONFIG:-}" ] || "$K/scripts/config" --file "$O/.config" $EXTRA_CONFIG
 make "${A[@]}" olddefconfig >> "$O/config.log" 2>&1
 fi
 start=$(date +%s)
