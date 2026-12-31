@@ -297,6 +297,7 @@ signed int __weak fm_rds_ops_unregister(struct fm_rds_interface *ri)
 	return -1;
 }
 
+#ifndef MT6631_FM
 signed int __weak mt6631_fm_low_ops_register(
 	struct fm_callback *cb, struct fm_basic_interface *bi)
 {
@@ -322,6 +323,7 @@ signed int __weak mt6631_fm_rds_ops_unregister(struct fm_rds_interface *ri)
 	WCN_DBG(FM_NTC | CHIP, "default %s\n", __func__);
 	return -1;
 }
+#endif
 signed int __weak mt6635_fm_low_ops_register(
 	struct fm_callback *cb, struct fm_basic_interface *bi)
 {
