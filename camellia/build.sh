@@ -15,6 +15,7 @@ SUKISU_DIR="${SUKISU_DIR:-$R/../SukiSU-Ultra}"
 GIT_SHA="$(git -C "$K" rev-parse --short=12 HEAD)"
 # Prevent scripts/setlocalversion from appending '+' when CONFIG_LOCALVERSION_AUTO=n
 export LOCALVERSION=""
+export KCFLAGS="${KCFLAGS:--march=armv8.2-a+lse -mtune=cortex-a76}"
 ADDED_KSU_KCONFIG=0
 ADDED_KSU_LINK=0
 cleanup_ksu() {
@@ -107,7 +108,7 @@ conn wlan/core/gen4m MODULE_NAME=wlan_drv_gen4m_6833 SEGMENT=SP \
   KBUILD_EXTRA_SYMBOLS="$O/$REL/Module.symvers $CO/common/Module.symvers $CO/wlan/adaptor/build/connac1x/Module.symvers"
 conn bt/mt66xx/wmt BT_PLATFORM=connac1x LOG_TAG="[BT_Drv][wmt]" KBUILD_EXTRA_SYMBOLS="$O/$REL/Module.symvers $CO/common/Module.symvers"
 conn gps/gps_stp MODULE_NAME=gps_drv KBUILD_EXTRA_SYMBOLS="$O/$REL/Module.symvers $CO/common/Module.symvers"
-conn fmradio/Build/mt6631_6635 KCFLAGS=-DMT6631_FM KBUILD_EXTRA_SYMBOLS="$O/$REL/Module.symvers $CO/common/Module.symvers"
+conn fmradio/Build/mt6631_6635 KCFLAGS="${KCFLAGS:+$KCFLAGS }-DMT6631_FM" KBUILD_EXTRA_SYMBOLS="$O/$REL/Module.symvers $CO/common/Module.symvers"
 echo "total $(( $(date +%s) - start ))s" >> "$O/build-mtk.log"
 if [ "$1" != mtk-only ] && ! grep -q "^kernel exit 0$" "$O/build-kernel.log"; then grep -m5 "error:" "$O/build-kernel.log" >&2; echo "kernel build failed" >&2; exit 1; fi
 if [ "$rc" != 0 ]; then grep -m5 "error:" "$O/build-mtk.log" "$O/build-gpu.log" >&2; echo "mtk module build failed" >&2; exit 1; fi
