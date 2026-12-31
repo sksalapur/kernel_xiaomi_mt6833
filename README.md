@@ -38,7 +38,7 @@ Downstream fork of [SantiPT007/kernel_xiaomi_mt6833](https://github.com/SantiPT0
   - `musb`: dropped legacy HNP `otg_port` on Type-C dual-role host.
   - `camellia_ft8722`: enabled `FTS_PATCH_COMERR_PM` for `s2idle` wake; bootargs copy/key-match fixes.
   - `camellia_nt36672c` / `spi-mt65xx`: paired `irq_wake`, scoped `IRQF_FORCE_RESUME|IRQF_NO_SUSPEND` to `spi4@11018000`.
-  - `CCU` A15 `CcuMemInfo` ABI fix, bounds check in `ccu_mva`, `WPE` CMDQ/clk guards.
+  - `CCU` `ccu_mva` bounds check, `WPE` CMDQ/clk guards.
   - `sdcardfs`: fixed `-EEXIST` return leaving parent locked and creds overridden in `sdcardfs_create()`, plus unhashed negative lookups (from `AstraCore-Kernel`).
   - `mtk_sec_heap`, `ti-lmu-backlight-core`, `mtk_cooler_camellia`, `camellia_vcodec` (`svp_unexp_cnt` per ctx), `dvfsrc-helper` fixes.
 - Config & module trims (`281 -> 278` modules):
