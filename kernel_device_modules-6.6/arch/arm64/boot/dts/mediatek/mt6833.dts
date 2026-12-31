@@ -66,7 +66,7 @@
 			vmalloc=400M swiotlb=noforce \
 			firmware_class.path=/vendor/firmware \
 			androidboot.hardware=mt6833 \
-			transparent_hugepage=never";
+			transparent_hugepage=madvise";
 		kaslr-seed = <0 0>;
 	};
 
