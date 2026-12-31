@@ -876,11 +876,15 @@ void fgr_update_uisoc_threshold(struct mtk_battery *gm)
 		algo->ht_gap = CAR_MIN_GAP;
 
 	/* calculate ui lt_gap */
-	D_Remain = algo->soc * algo->quse_tb1 / 10000;
-	algo->lt_gap = D_Remain * UNIT_TRANS_100 / algo->ui_soc;
+	D_Remain = max(algo->soc, 0) * algo->quse_tb1 / 10000;
+	if (algo->ui_soc > 0)
+		algo->lt_gap = D_Remain * UNIT_TRANS_100 / algo->ui_soc;
+	else
+		algo->lt_gap = algo->quse_tb1 / 200;
 
-	if (algo->lt_gap < (algo->quse_tb1 / 1000))
-		algo->lt_gap = algo->quse_tb1 / 1000;
+	/* Floor at 0.4% (vs 0.1%) so drifted ui_soc converges smoothly instead of plunging */
+	if (algo->lt_gap < (algo->quse_tb1 / 250))
+		algo->lt_gap = algo->quse_tb1 / 250;
 
 	if (algo->ui_soc <= 100)
 		algo->lt_gap = algo->quse_tb1 / 200;
@@ -1154,9 +1158,11 @@ void fgr_update_c_dod(struct mtk_battery *gm)
 
 	algo->car = gauge_get_int_property(gm, GAUGE_PROP_COULOMB);
 	fgr_update_quse(gm, 1);
+	if (algo->quse_tb1 <= 0)
+		return;
 	Set_fg_c_d0_by_ocv(gm, algo->fg_c_d0_ocv);
 	algo->fg_c_dod = algo->fg_c_d0_dod - algo->car * 10000 / algo->quse_tb1;
-	algo->fg_c_soc = 10000 - algo->fg_c_dod;
+	algo->fg_c_soc = clamp(10000 - algo->fg_c_dod, 0, 10000);
 
 	bm_debug(gm, "[%s] fg_c_dod %d fg_c_d0_dod %d car %d quse_tb1 %d fg_c_soc %d\n",
 		__func__,
@@ -1509,11 +1515,10 @@ void fgr_bat_int2_l_handler(struct mtk_battery *gm)
 	delta_car_bat0 = abs(algo->prev_car_bat0 - _car);
 	fgr_update_uisoc_threshold(gm);
 
-	if (algo->ui_soc > algo->soc && algo->soc >= 100) {
+	if (algo->lt_gap > 0)
 		ui_gap_lt = delta_car_bat0 * UNIT_TRANS_100 / algo->lt_gap;
-		ui_gap_lt = ui_gap_lt * algo->ui_soc / algo->soc;
-	} else
-		ui_gap_lt = delta_car_bat0 * UNIT_TRANS_100 / algo->lt_gap;
+	else
+		ui_gap_lt = 0;
 
 	bm_debug(gm, "[%s][IN]ui_soc %d, lt_gap[%d %d] _car[%d %d %d]\n",
 		__func__,

@@ -1707,13 +1707,19 @@ static void fg_check_bat_id_by_auxadc(struct platform_device *dev,
 	}
 
 	id_volt = raw * 1500 / 4096;
-	gm->battery_id = TOTAL_BATTERY_NUMBER - 1;
+	/* Fall back to profile 0 (COSMX 68K, ~4893 mAh, matching 4.14) instead of
+	 * dummy profile 3 (1984 mAh) when an aftermarket/drifted ID misses ranges.
+	 */
+	gm->battery_id = 0;
 	for (id = 0; id < n / 2; id++) {
 		if (id_volt >= ranges[2 * id] && id_volt < ranges[2 * id + 1]) {
 			gm->battery_id = id;
 			break;
 		}
 	}
+	if (id == n / 2)
+		bm_err(gm, "[%s] id voltage %d mV out of range, falling back to id 0\n",
+			__func__, id_volt);
 	bm_err(gm, "[%s] battery id %d (id voltage %d mV, raw %d)\n",
 		__func__, gm->battery_id, id_volt, raw);
 }
@@ -3186,7 +3192,7 @@ static void sw_uisoc_timer_work_handler(struct work_struct *data)
 	struct mtk_battery *gm;
 
 	gm = container_of(data,
-		struct mtk_battery, one_percent_timer_work);
+		struct mtk_battery, sw_uisoc_timer_work);
 	bm_debug(gm, "[%s] %d %d\n", __func__,
 		gm->soc, gm->ui_soc);
 	if (gm->soc > gm->ui_soc)
