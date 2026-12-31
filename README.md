@@ -31,6 +31,7 @@ Downstream fork of [SantiPT007/kernel_xiaomi_mt6833](https://github.com/SantiPT0
 - Battery & GPU:
   - `mtk_battery`: fallback to profile `0` (`COSMX 68K`, ~`4893 mAh`) instead of dummy profile `3` (`1984 mAh`), fixed `sw_uisoc_timer_work_handler` `container_of` typo, guarded divisions, clamped `fg_c_soc` `[0, 10000]`, raised `lt_gap` floor `0.1% -> 0.4%`, removed double `ui_soc/soc` scaling. *(Testing feedback appreciated from users hitting fast drops to `1%` under heavy gaming.)*
   - `gpufreq`: hardened `/proc/gpufreqv2/fix_custom_freq_volt` (NULL-deref, `390..1068 MHz` / `550..875 mV` clamps, signed deltas for mixed OC+UV/UC+OV, dropped unimplemented dual-buck call, returns `EINVAL` with `MFGPLL_CON1`/`fmeter` log instead of `BUG_ON(1)` on mismatch). Platform caps `MFGPLL` output at `978 MHz`; `segment_upbound=11` (`955 MHz`) kept default.
+  - Added `/proc/gpufreqv2/vgpu_offset` (`-6250..+2500`, step `625`, keeps DVFS active) and `/proc/gpufreqv2/gpu_max_freq` (`0` or `390000..978000` kHz, optional `978 MHz` top OPP) for use with the `FLUX GPU Tuner` KSU WebUI module.
 - Hardware & driver fixes:
   - SD card `ocr-voltage 0x001f0000` + `GPIO4` CD pinmux; `MSDC0`/`MSDC1` renamed to `bootdevice`/`externdevice`.
   - Added `camera_mem.ko` for DMA-BUF camera HAL.
