@@ -212,32 +212,38 @@ static int dump_i2c_reg(struct ti_lmu_bl_chip *chip)
 int ti_hbm_set(enum backlight_hbm_mode hbm_mode)
 {
 	struct regmap *regmap;
-	int value = 0;
+	unsigned int value = 0;
+	int ret;
 
-	if (!bl_chip || !bl_chip->lmu)
+	if (!bl_chip || !bl_chip->lmu || !bl_chip->lmu->regmap)
 		return -ENODEV;
 	regmap = bl_chip->lmu->regmap;
 
-	pr_err("[bkl] %s enter\n", __func__);
-	regmap_read(regmap, 0x18, &value);
-	pr_err("hbm default cur is %x", value);
+	pr_debug("[bkl] %s enter\n", __func__);
+	ret = regmap_read(regmap, 0x18, &value);
+	if (ret)
+		pr_debug("[bkl] %s regmap_read 0x18 failed: %d\n", __func__, ret);
+	else
+		pr_debug("hbm default cur is %x\n", value);
 	switch (hbm_mode) {
 	case HBM_MODE_DEFAULT:
-		regmap_write(regmap, 0x18, 0x15);//21.8mA
-		pr_err("This is hbm mode 1\n");
+		ret = regmap_write(regmap, 0x18, 0x15);//21.8mA
+		pr_debug("This is hbm mode 1\n");
 		break;
 	case HBM_MODE_LEVEL1:
-		regmap_write(regmap, 0x18, 0x19);//25mA
-		pr_err("This is hbm mode 2\n");
+		ret = regmap_write(regmap, 0x18, 0x19);//25mA
+		pr_debug("This is hbm mode 2\n");
 		break;
 	case HBM_MODE_LEVEL2:
-		regmap_write(regmap, 0x18, 0x1C);//27.4mA
-		pr_err("This is hbm mode 3\n");
+		ret = regmap_write(regmap, 0x18, 0x1C);//27.4mA
+		pr_debug("This is hbm mode 3\n");
 		break;
 	default:
-		pr_err("This isn't hbm mode\n");
+		pr_debug("This isn't hbm mode\n");
 		break;
 	}
+	if (ret)
+		pr_debug("[bkl] %s regmap_write 0x18 failed: %d\n", __func__, ret);
 
 	regmap_read(regmap, 0x18, &value);
 	pr_err("[bkl]%s hbm_mode = %d,regmap value=0x%x\n", __func__, hbm_mode, value);

@@ -15,8 +15,8 @@ struct CcuMemHandle ccu_buffer_handle[2];
 int ccu_allocate_mem(struct ccu_device_s *dev, struct CcuMemHandle *memHandle,
 			 int size, bool cached)
 {
-	int ssize = size << 1;
-	dma_addr_t dsize = size;
+	int ssize;
+	dma_addr_t dsize;
 
 	if (dev == NULL)
 		return -1;
@@ -24,10 +24,13 @@ int ccu_allocate_mem(struct ccu_device_s *dev, struct CcuMemHandle *memHandle,
 	if (memHandle == NULL)
 		return -2;
 
-	if (size <= 0) {
+	if (size <= 0 || size > (INT_MAX >> 1)) {
 		LOG_ERR("invalid size(%d)\n", size);
 		return -EINVAL;
 	}
+
+	ssize = size << 1;
+	dsize = (dma_addr_t)size;
 
 	LOG_DBG("size(%d) cached(%d)\n", ssize, cached);
 	// get buffer virtual address

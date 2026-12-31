@@ -2863,6 +2863,9 @@ static inline void WPE_Prepare_Enable_ccf_clock(void)
 
 static inline void WPE_Disable_Unprepare_ccf_clock(void)
 {
+	if (!WPE_devs || !WPE_devs->dev)
+		return;
+
 	/* must keep this clk close order:*/
 	/*WPE clk -> CG_SCP_SYS_ISP -> */
 	/*CG_MM_SMI_COMMON -> CG_SCP_SYS_DIS */
@@ -2887,8 +2890,7 @@ static inline void WPE_Disable_Unprepare_ccf_clock(void)
 
 	CG_DUAL_WPE_ON = CG_DISABLE;
 
-	if (WPE_devs && WPE_devs->dev)
-		pm_runtime_put_sync(WPE_devs->dev);
+	pm_runtime_put_sync(WPE_devs->dev);
 
 	LOG_INF("CG_DUAL_WPE_ON = %d\n",CG_DUAL_WPE_ON);
 }
@@ -5936,7 +5938,8 @@ static void __exit WPE_Exit(void)
 	/* Cmdq */
 	/* Unregister WPE callback */
 #ifndef EP_CODE_MARK_CMDQ
-	cmdqCoreRegisterCB(mdp_get_group_wpe(), NULL, NULL, NULL, NULL);
+	if (nr_WPE_devs > 0 && WPE_devs && WPE_devs->dev)
+		cmdqCoreRegisterCB(mdp_get_group_wpe(), NULL, NULL, NULL, NULL);
 #endif
 #if IS_ENABLED(CONFIG_PM)
 	unregister_pm_notifier(&wpe_suspend_pm_notifier_func);

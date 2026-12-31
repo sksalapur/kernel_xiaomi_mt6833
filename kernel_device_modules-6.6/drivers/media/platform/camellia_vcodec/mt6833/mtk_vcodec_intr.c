@@ -75,14 +75,12 @@ irqreturn_t mtk_vcodec_dec_irq_handler(int irq, void *priv)
 		return IRQ_NONE;
 
 	if (ctx->dec_params.svp_mode) {
-		static u32 svp_unexp_cnt;
-
 		cg_status = readl(dev->dec_reg_base[0]);
 		dec_done_status = readl(vdec_misc_addr);
 		if ((cg_status & MTK_VDEC_HW_ACTIVE) == 0 &&
 		    (dec_done_status & MTK_VDEC_IRQ_STATUS_DEC_SUCCESS) ==
 		    MTK_VDEC_IRQ_STATUS_DEC_SUCCESS) {
-			svp_unexp_cnt = 0;
+			ctx->svp_unexp_cnt = 0;
 			ctx->irq_status = dec_done_status;
 			/*
 			 * Defer clearing VDEC_MISC on the first IRQ of each
@@ -100,15 +98,15 @@ irqreturn_t mtk_vcodec_dec_irq_handler(int irq, void *priv)
 			wake_up_dec_ctx(ctx);
 			return IRQ_HANDLED;
 		}
-		svp_unexp_cnt++;
-		if ((svp_unexp_cnt >= 8 && (dec_done_status & MTK_VDEC_IRQ_STATUS_DEC_SUCCESS)) ||
-		    (svp_unexp_cnt >= 32 && dec_done_status != 0)) {
+		ctx->svp_unexp_cnt++;
+		if ((ctx->svp_unexp_cnt >= 8 && (dec_done_status & MTK_VDEC_IRQ_STATUS_DEC_SUCCESS)) ||
+		    (ctx->svp_unexp_cnt >= 32 && dec_done_status != 0)) {
 			mtk_v4l2_debug(2, "[VDEC-SVP] storm-clear #%u cg=0x%x status=0x%x",
-				       svp_unexp_cnt, cg_status, dec_done_status);
+				       ctx->svp_unexp_cnt, cg_status, dec_done_status);
 			writel((dec_done_status | MTK_VDEC_IRQ_CFG), vdec_misc_addr);
 			writel((readl(vdec_misc_addr) & ~MTK_VDEC_IRQ_CLR), vdec_misc_addr);
 			ctx->svp_irq_deferred = false;
-			svp_unexp_cnt = 0;
+			ctx->svp_unexp_cnt = 0;
 			return IRQ_HANDLED;
 		}
 		return IRQ_NONE;

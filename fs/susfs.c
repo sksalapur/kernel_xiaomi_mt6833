@@ -43,8 +43,10 @@ DEFINE_STATIC_KEY_TRUE(susfs_is_log_enabled);
 #define SUSFS_LOGI_RL(fmt, ...) if (static_branch_likely(&susfs_is_log_enabled)) pr_info_ratelimited("susfs:[%u][%d][%s] " fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
 #define SUSFS_LOGE_RL(fmt, ...) if (static_branch_likely(&susfs_is_log_enabled)) pr_err_ratelimited("susfs:[%u][%d][%s]" fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
 #else
-#define SUSFS_LOGI(fmt, ...) 
-#define SUSFS_LOGE(fmt, ...) 
+#define SUSFS_LOGI(fmt, ...)
+#define SUSFS_LOGE(fmt, ...)
+#define SUSFS_LOGI_RL(fmt, ...)
+#define SUSFS_LOGE_RL(fmt, ...)
 #endif
 
 /* selinux hide */
@@ -228,6 +230,7 @@ static void susfs_restore_creds(struct cred *orig_cred) {
 DEFINE_STATIC_SRCU(susfs_srcu_sus_path_loop);
 static DEFINE_MUTEX(susfs_mutex_lock_sus_path);
 static LIST_HEAD(LH_SUS_PATH_LOOP);
+static DEFINE_STATIC_KEY_FALSE(susfs_has_sus_path);
 const struct qstr susfs_fake_qstr_name = QSTR_INIT("..5.u.S", 7); // used to re-test the dcache lookup, make sure you don't have file named like this!!
 
 void susfs_add_sus_path(void __user **user_info) {
@@ -263,6 +266,8 @@ void susfs_add_sus_path(void __user **user_info) {
 		}
 		set_bit(AS_FLAGS_SUS_PATH, &fi->inode.i_mapping->flags);
 		set_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags);
+		if (!static_key_enabled(&susfs_has_sus_path))
+			static_branch_enable(&susfs_has_sus_path);
 		SUSFS_LOGI("flagged AS_FLAGS_SUS_PATH on pathname: '%s', fi->nodeid: %llu, fi->inode.i_ino: %lu, fi->inode.i_mapping->flags: 0x%lx\n", 
 					info.target_pathname, fi->nodeid, fi->inode.i_ino, fi->inode.i_mapping->flags);
 		info.err = 0;
@@ -270,6 +275,8 @@ void susfs_add_sus_path(void __user **user_info) {
 	}
 
 	set_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags);
+	if (!static_key_enabled(&susfs_has_sus_path))
+		static_branch_enable(&susfs_has_sus_path);
 	SUSFS_LOGI("flagged AS_FLAGS_SUS_PATH on pathname: '%s', ino: '%lu', inode->i_mapping->flags: 0x%lx\n",
 				info.target_pathname, inode->i_ino, inode->i_mapping->flags);
 	info.err = 0;
@@ -308,6 +315,8 @@ void susfs_add_sus_path_loop(void __user **user_info) {
 	mutex_lock(&susfs_mutex_lock_sus_path);
 	list_add_tail_rcu(&new_list->list, &LH_SUS_PATH_LOOP);
 	mutex_unlock(&susfs_mutex_lock_sus_path);
+	if (!static_key_enabled(&susfs_has_sus_path))
+		static_branch_enable(&susfs_has_sus_path);
 	SUSFS_LOGI("target_pathname: '%s', is successfully added to LH_SUS_PATH_LOOP\n", new_list->target_pathname);
 	info.err = 0;
 out_copy_to_user:
@@ -362,9 +371,13 @@ bool susfs_is_uid_allowed_for_sus_path(uid_t uid);
 
 __attribute__((hot)) bool susfs_is_inode_sus_path(struct inode *inode)
 {
-	uid_t uid = current_uid().val % 100000;
+	uid_t uid;
 	struct fuse_inode *fi = NULL;
 
+	if (!static_branch_unlikely(&susfs_has_sus_path))
+		return false;
+
+	uid = current_uid().val % 100000;
 	if (uid < 10000) {
 		return false;
 	}
@@ -1244,12 +1257,19 @@ int susfs_sus_kstat_spoof_vfs_statfs(struct inode *inode, struct kstatfs *buf, b
 	struct st_susfs_sus_kstat_hlist *entry = NULL;
 	struct inode *target_inode = inode;
 
-	if (*is_fuse)
-		target_inode = &get_fuse_inode(inode)->inode;
+	if (*is_fuse) {
+		struct fuse_inode *fi = get_fuse_inode(inode);
+		if (!fi || !fi->inode.i_mapping) {
+			SUSFS_LOGE("fi || fi->inode.i_mapping is NULL\n");
+			return -EINVAL;
+		}
+		target_inode = &fi->inode;
+	}
 
 	rcu_read_lock();
 	hash_for_each_possible_rcu(SUS_KSTAT_HLIST, entry, node, target_inode->i_ino) {
-		if (entry->target_dev == inode->i_sb->s_dev)
+		if (entry->target_dev == target_inode->i_sb->s_dev &&
+		    entry->is_fuse == *is_fuse)
 		{
 			SUSFS_LOGI("spoofing kstat for vfs_statfs, target_ino: %lu, target_dev: %u\n", target_inode->i_ino, target_inode->i_sb->s_dev);
 			memcpy(buf, &entry->spoofed_kstatfs, sizeof(struct kstatfs));

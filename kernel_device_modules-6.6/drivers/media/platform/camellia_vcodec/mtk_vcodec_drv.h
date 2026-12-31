@@ -419,6 +419,7 @@ struct mtk_vcodec_ctx {
 	wait_queue_head_t queue[MTK_VDEC_HW_NUM];
 	unsigned int irq_status;
 	bool svp_irq_deferred;
+	u32 svp_unexp_cnt;
 
 	struct v4l2_ctrl_handler ctrl_hdl;
 	struct work_struct decode_work;

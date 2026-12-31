@@ -2604,29 +2604,44 @@ static struct spi_driver fts_ts_driver = {
 };
 static const char *fts_bootargs(void)
 {
-	static const char *args;
+	static char args[2048];
 	static bool parsed;
 
 	if (!parsed) {
 		struct device_node *np = of_find_node_by_path("/chosen");
+		const char *raw = NULL;
 
 		parsed = true;
 		if (np) {
-			of_property_read_string(np, "bootargs", &args);
+			if (!of_property_read_string(np, "bootargs", &raw) && raw)
+				strscpy(args, raw, sizeof(args));
 			of_node_put(np);
 		}
 	}
-	return args ? args : "";
+	return args;
+}
+
+static const char *fts_find_bootarg(const char *key)
+{
+	const char *args = fts_bootargs();
+	const char *p = args;
+	size_t klen = strlen(key);
+
+	while ((p = strstr(p, key)) != NULL) {
+		if (p == args || p[-1] == ' ')
+			return p + klen;
+		p += klen;
+	}
+	return NULL;
 }
 
 static bool fts_is_other_lcm(void)
 {
-	const char *p = strstr(fts_bootargs(), "LCM_name=");
+	const char *p = fts_find_bootarg("LCM_name=");
 	size_t len;
 
 	if (!p)
 		return false;
-	p += strlen("LCM_name=");
 	len = strcspn(p, " ");
 	if (len == strlen("dsi_panel_K19_36_02_0d_vdo") &&
 	    !strncmp(p, "dsi_panel_K19_36_02_0d_vdo", len))
@@ -2638,10 +2653,9 @@ static bool fts_is_other_lcm(void)
 #if FOCAL_LOCKDOWN
 static void fts_get_lockdown(void)
 {
-	const char *p = strstr(fts_bootargs(), "tp_lockdown_info=");
+	const char *p = fts_find_bootarg("tp_lockdown_info=");
 
 	if (p) {
-		p += strlen("tp_lockdown_info=");
 		strscpy(fts_lockdown, p,
 			min_t(size_t, sizeof(fts_lockdown), strcspn(p, " ") + 1));
 	}

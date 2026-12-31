@@ -200,8 +200,9 @@ static bool region_heap_is_aligned(struct dma_heap *heap)
 static int get_heap_base_type(const struct dma_heap *heap)
 {
 	int i, j, k;
+	int region_count = smp_load_acquire(&mtk_sec_region_count);
 
-	for (i = 0; i < mtk_sec_region_count; i++) {
+	for (i = 0; i < region_count; i++) {
 		for (j = REGION_HEAP_NORMAL; j < REGION_TYPE_NUM; j++) {
 			if (mtk_sec_heap_region[i].heap[j] == heap)
 				return REGION_BASE;
@@ -218,8 +219,9 @@ static struct secure_heap_region *
 sec_heap_region_get(const struct dma_heap *heap)
 {
 	int i, j;
+	int region_count = smp_load_acquire(&mtk_sec_region_count);
 
-	for (i = 0; i < mtk_sec_region_count; i++) {
+	for (i = 0; i < region_count; i++) {
 		for (j = REGION_HEAP_NORMAL; j < REGION_TYPE_NUM; j++) {
 			if (mtk_sec_heap_region[i].heap[j] == heap)
 				return &mtk_sec_heap_region[i];
@@ -2107,11 +2109,13 @@ static int mtk_dma_heap_config_probe(struct platform_device *pdev)
 				heap_config->region_heap_align_name;
 			ret = mtk_region_heap_add_one(r);
 			if (!ret) {
-				smp_wmb();
-				mtk_sec_region_count++;
+				smp_store_release(&mtk_sec_region_count,
+						  mtk_sec_region_count + 1);
 				pr_info("%s late-registered region heap[%s] (idx=%u)\n",
 					__func__, heap_config->heap_name,
 					mtk_sec_region_count - 1);
+			} else {
+				memset(r, 0, sizeof(*r));
 			}
 			kfree(heap_config);
 			mutex_unlock(&mtk_sec_region_lock);
@@ -2155,7 +2159,7 @@ static int set_heap_dev_dma(struct device *heap_dev)
 	if (!heap_dev)
 		return -EINVAL;
 
-	dma_coerce_mask_and_coherent(heap_dev, DMA_BIT_MASK(64));
+	dma_coerce_mask_and_coherent(heap_dev, ~0ULL);
 
 	if (!heap_dev->dma_parms) {
 		heap_dev->dma_parms = devm_kzalloc(
@@ -2163,8 +2167,7 @@ static int set_heap_dev_dma(struct device *heap_dev)
 		if (!heap_dev->dma_parms)
 			return -ENOMEM;
 
-		err = dma_set_max_seg_size(heap_dev,
-					   (unsigned int)DMA_BIT_MASK(64));
+		err = dma_set_max_seg_size(heap_dev, UINT_MAX);
 		if (err) {
 			devm_kfree(heap_dev, heap_dev->dma_parms);
 			dev_err(heap_dev,
@@ -2194,14 +2197,22 @@ static int mtk_dma_heap_config_alloc(void)
 	pr_info("%s page count:%d,region count:%d\n", __func__,
 		mtk_sec_page_count, mtk_sec_region_count);
 
-	mtk_sec_heap_page = kcalloc(mtk_sec_page_count, sizeof(*mtk_sec_heap_page), GFP_KERNEL);
-	if (!mtk_sec_heap_page)
-		goto alloc_page_fail;
+	if (mtk_sec_page_count > 0) {
+		mtk_sec_heap_page = kcalloc(mtk_sec_page_count,
+					    sizeof(*mtk_sec_heap_page),
+					    GFP_KERNEL);
+		if (!mtk_sec_heap_page)
+			goto alloc_page_fail;
+	}
 
-	if (mtk_sec_region_count > MTK_SEC_MAX_REGION_HEAPS)
+	if (mtk_sec_region_count > MTK_SEC_MAX_REGION_HEAPS) {
+		pr_warn("%s clamping region count %d -> %d\n", __func__,
+			mtk_sec_region_count, MTK_SEC_MAX_REGION_HEAPS);
 		mtk_sec_region_count = MTK_SEC_MAX_REGION_HEAPS;
+	}
 
-	memset(mtk_sec_heap_page, 0, sizeof(*mtk_sec_heap_page) * mtk_sec_page_count);
+	if (mtk_sec_page_count > 0)
+		memset(mtk_sec_heap_page, 0, sizeof(*mtk_sec_heap_page) * mtk_sec_page_count);
 	memset(mtk_sec_heap_region, 0, sizeof(mtk_sec_heap_region));
 
 	list_for_each_entry_safe(heap_config, temp_config, &secure_heap_config_data, list_node) {

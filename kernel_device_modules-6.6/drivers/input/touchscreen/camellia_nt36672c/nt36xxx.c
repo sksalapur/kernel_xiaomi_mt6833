@@ -2548,6 +2548,10 @@ static void nvt_ts_remove(struct spi_device *client)
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
 	xiaomitouch_unregister_modedata(&xiaomi_touch_interfaces);
 #endif
+	if (ts->irq_wake_enabled) {
+		disable_irq_wake(client->irq);
+		ts->irq_wake_enabled = false;
+	}
 	nvt_irq_enable(false);
 	free_irq(client->irq, ts);
 
@@ -2677,10 +2681,8 @@ static int32_t nvt_ts_suspend(struct device *dev)
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x13;
 		CTP_SPI_WRITE(ts->client, buf, 2);
-		if (!ts->irq_wake_enabled) {
-			enable_irq_wake(ts->client->irq);
+		if (!ts->irq_wake_enabled && !enable_irq_wake(ts->client->irq))
 			ts->irq_wake_enabled = true;
-		}
 		NVT_LOG("Enabled touch wakeup gesture\n");
 	} else {
 		buf[0] = EVENT_MAP_HOST_CMD;
@@ -2768,10 +2770,8 @@ int32_t nvt_ts_tp_suspend(void)
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x13;
 		CTP_SPI_WRITE(ts->client, buf, 2);
-		if (!ts->irq_wake_enabled) {
-			enable_irq_wake(ts->client->irq);
+		if (!ts->irq_wake_enabled && !enable_irq_wake(ts->client->irq))
 			ts->irq_wake_enabled = true;
-		}
 		NVT_LOG("Enabled touch wakeup gesture\n");
 	} else {
 		buf[0] = EVENT_MAP_HOST_CMD;

@@ -70,15 +70,20 @@ static int dvfsrc_mt6833_get_ptpod_209(void)
 		return 0;
 
 	prop = of_get_property(chosen, "atag,devinfo", &len);
-	of_node_put(chosen);
-	if (!prop || len < (211 * (int)sizeof(u32)))
+	if (!prop || len < (211 * (int)sizeof(u32))) {
+		of_node_put(chosen);
 		return 0;
+	}
 
 	data_size = prop[0];
-	if (data_size <= 209)
+	if (data_size <= 209) {
+		of_node_put(chosen);
 		return 0;
+	}
 
-	return (int)prop[1 + 209];
+	len = (int)prop[1 + 209];
+	of_node_put(chosen);
+	return len;
 }
 
 static void dvfsrc_mt6833_apply_vcore_binning(struct mtk_dvfsrc *dvfsrc,

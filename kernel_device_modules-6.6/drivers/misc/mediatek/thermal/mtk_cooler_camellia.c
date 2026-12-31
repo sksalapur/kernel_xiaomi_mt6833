@@ -93,7 +93,8 @@ static int mtk_cl_gpu_get_cur_state(struct thermal_cooling_device *cdev,
 static int mtk_cl_gpu_set_cur_state(struct thermal_cooling_device *cdev,
 				    unsigned long state)
 {
-	if (mtk_gpu_power == NULL || state >= Num_of_GPU_OPP - gpu_max_opp) {
+	if (mtk_gpu_power == NULL || Num_of_GPU_OPP <= gpu_max_opp ||
+	    state >= (unsigned long)(Num_of_GPU_OPP - gpu_max_opp)) {
 		mtk_cooler_camellia_dprintk("gpu: table=%p state=%lu opp=%d\n",
 			mtk_gpu_power, state, Num_of_GPU_OPP - gpu_max_opp);
 		return 0;

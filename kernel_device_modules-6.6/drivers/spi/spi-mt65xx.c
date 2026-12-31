@@ -1848,9 +1848,15 @@ static int mtk_spi_probe(struct platform_device *pdev)
 	else
 		dma_set_max_seg_size(&pdev->dev, SZ_256K);
 
-	ret = devm_request_irq(&pdev->dev, irq, mtk_spi_interrupt,
-			       IRQF_TRIGGER_NONE | IRQF_FORCE_RESUME | IRQF_NO_SUSPEND,
-				   dev_name(&pdev->dev), master);
+	{
+		struct resource *res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+		unsigned long irq_flags = IRQF_TRIGGER_NONE;
+
+		if (res && res->start == 0x11018000)
+			irq_flags |= IRQF_FORCE_RESUME | IRQF_NO_SUSPEND;
+		ret = devm_request_irq(&pdev->dev, irq, mtk_spi_interrupt,
+				       irq_flags, dev_name(&pdev->dev), master);
+	}
 	if (ret) {
 		dev_err(&pdev->dev, "failed to register irq (%d)\n", ret);
 		goto err_put_master;
