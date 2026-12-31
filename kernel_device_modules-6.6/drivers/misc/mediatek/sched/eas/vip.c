@@ -1148,7 +1148,7 @@ void vip_cfs_tick(struct rq *rq)
 
 	rq_lock(rq, &rf);
 
-	if (vts->vip_list.next && !link_with_others(&vts->vip_list))
+	if (!vts->vip_list.next || !link_with_others(&vts->vip_list))
 		goto out;
 	account_vip_runtime(rq, rq->curr);
 	/*

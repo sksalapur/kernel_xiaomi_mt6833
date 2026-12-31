@@ -70,7 +70,7 @@ int init_sched_ctrl(void)
 		_updown_migration_enable = true;
 		_skip_hiIRQ_enable = false;
 		_rt_aggre_preempt_enable = false;
-		_vip_enable = false;
+		_vip_enable = true;
 		_post_init_util_ctl = false;
 		_percore_l3_bw = false;
 		_dsu_pwr_enable = false;
