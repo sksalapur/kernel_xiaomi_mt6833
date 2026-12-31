@@ -790,6 +790,7 @@
 
 /* FLUX v1.2: camellia CD pin is active-high (verified live on M2103K19I: lo ejected -> hi inserted) */
 &mmc1 {
+	ocr-voltage = <0x00100000>;
 	cd-gpios = <&pio 4 GPIO_ACTIVE_HIGH>;
 };
 
@@ -799,6 +800,9 @@
 	};
 	pins_clk {
 		drive-strength = <3>;
+	};
+	pins_insert {
+		pinmux = <PINMUX_GPIO4__FUNC_GPIO4>;
 	};
 };
 
