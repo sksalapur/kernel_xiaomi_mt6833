@@ -2677,7 +2677,10 @@ static int32_t nvt_ts_suspend(struct device *dev)
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x13;
 		CTP_SPI_WRITE(ts->client, buf, 2);
-		enable_irq_wake(ts->client->irq);
+		if (!ts->irq_wake_enabled) {
+			enable_irq_wake(ts->client->irq);
+			ts->irq_wake_enabled = true;
+		}
 		NVT_LOG("Enabled touch wakeup gesture\n");
 	} else {
 		buf[0] = EVENT_MAP_HOST_CMD;
@@ -2765,7 +2768,10 @@ int32_t nvt_ts_tp_suspend(void)
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x13;
 		CTP_SPI_WRITE(ts->client, buf, 2);
-		enable_irq_wake(ts->client->irq);
+		if (!ts->irq_wake_enabled) {
+			enable_irq_wake(ts->client->irq);
+			ts->irq_wake_enabled = true;
+		}
 		NVT_LOG("Enabled touch wakeup gesture\n");
 	} else {
 		buf[0] = EVENT_MAP_HOST_CMD;
@@ -2831,6 +2837,12 @@ static int32_t nvt_ts_resume(struct device *dev)
 	NVT_LOG("start\n");
 
 	// please make sure display reset(RESX) sequence and mipi dsi cmds sent before this
+#if WAKEUP_GESTURE
+	if (ts->irq_wake_enabled) {
+		disable_irq_wake(ts->client->irq);
+		ts->irq_wake_enabled = false;
+	}
+#endif
 #if NVT_TOUCH_SUPPORT_HW_RST
 	gpio_set_value(ts->reset_gpio, 1);
 #endif
@@ -2892,6 +2904,12 @@ int32_t nvt_ts_tp_resume(void)
 	NVT_LOG("start\n");
 
 	// please make sure display reset(RESX) sequence and mipi dsi cmds sent before this
+#if WAKEUP_GESTURE
+	if (ts->irq_wake_enabled) {
+		disable_irq_wake(ts->client->irq);
+		ts->irq_wake_enabled = false;
+	}
+#endif
 #if NVT_TOUCH_SUPPORT_HW_RST
 	gpio_set_value(ts->reset_gpio, 1);
 	msleep(10);

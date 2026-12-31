@@ -467,6 +467,8 @@ static void spi_dump_reg(struct mtk_spi *mdata, struct spi_master *master)
 	spi_debug("||**************%s end**************||\n", __func__);
 }
 
+static void mtk_spi_reset(struct mtk_spi *mdata);
+
 static void mtk_spi_error_dump(struct spi_controller *ctlr,
 		struct spi_message *msg)
 {
@@ -504,8 +506,12 @@ static void mtk_spi_error_dump(struct spi_controller *ctlr,
 	if (mdata->dev_comp->hw_reset) {
 		writel(0x1 << mdata->reset_bit, reset_base + PERI_SPI_RST_SET);
 		writel(0x1 << mdata->reset_bit, reset_base + PERI_SPI_RST_CLR);
+	} else {
+		mtk_spi_reset(mdata);
 	}
 
+	mdata->state = MTK_SPI_IDLE;
+	mdata->dma_en = false;
 	mdata->err_occur = true;
 	spin_unlock_irqrestore(&mdata->eh_spi_lock, flags);
 	spi_log_status = LOG_CLOSE;
@@ -1843,7 +1849,7 @@ static int mtk_spi_probe(struct platform_device *pdev)
 		dma_set_max_seg_size(&pdev->dev, SZ_256K);
 
 	ret = devm_request_irq(&pdev->dev, irq, mtk_spi_interrupt,
-			       IRQF_TRIGGER_NONE | IRQF_NO_SUSPEND,
+			       IRQF_TRIGGER_NONE | IRQF_FORCE_RESUME | IRQF_NO_SUSPEND,
 				   dev_name(&pdev->dev), master);
 	if (ret) {
 		dev_err(&pdev->dev, "failed to register irq (%d)\n", ret);
