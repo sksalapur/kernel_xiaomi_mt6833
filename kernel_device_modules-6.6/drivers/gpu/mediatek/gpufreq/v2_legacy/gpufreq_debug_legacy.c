@@ -19,6 +19,7 @@
 #include <linux/seq_file.h>
 #include <linux/mutex.h>
 #include <linux/kernel.h>
+#include <linux/string.h>
 #include <linux/uaccess.h>
 
 #include <gpufreq_v2_legacy.h>
@@ -554,6 +555,78 @@ done:
 	return (ret < 0) ? ret : count;
 }
 
+static int vgpu_offset_proc_show(struct seq_file *m, void *v)
+{
+	mutex_lock(&gpufreq_debug_lock);
+	seq_printf(m, "%d\n", gpufreq_get_vgpu_offset());
+	mutex_unlock(&gpufreq_debug_lock);
+
+	return GPUFREQ_SUCCESS;
+}
+
+static ssize_t vgpu_offset_proc_write(struct file *file,
+		const char __user *buffer, size_t count, loff_t *data)
+{
+	int ret = GPUFREQ_SUCCESS;
+	int offset = 0;
+	char buf[32];
+	unsigned int len;
+
+	len = (count < (sizeof(buf) - 1)) ? count : (sizeof(buf) - 1);
+	if (copy_from_user(buf, buffer, len)) {
+		ret = GPUFREQ_EINVAL;
+		goto done;
+	}
+	buf[len] = '\0';
+
+	if (kstrtoint(strim(buf), 10, &offset)) {
+		ret = GPUFREQ_EINVAL;
+		goto done;
+	}
+
+	mutex_lock(&gpufreq_debug_lock);
+	ret = gpufreq_set_vgpu_offset(offset);
+	mutex_unlock(&gpufreq_debug_lock);
+done:
+	return (ret < 0) ? ret : count;
+}
+
+static int gpu_max_freq_proc_show(struct seq_file *m, void *v)
+{
+	mutex_lock(&gpufreq_debug_lock);
+	seq_printf(m, "%u\n", gpufreq_get_gpu_max_freq());
+	mutex_unlock(&gpufreq_debug_lock);
+
+	return GPUFREQ_SUCCESS;
+}
+
+static ssize_t gpu_max_freq_proc_write(struct file *file,
+		const char __user *buffer, size_t count, loff_t *data)
+{
+	int ret = GPUFREQ_SUCCESS;
+	unsigned int freq = 0;
+	char buf[32];
+	unsigned int len;
+
+	len = (count < (sizeof(buf) - 1)) ? count : (sizeof(buf) - 1);
+	if (copy_from_user(buf, buffer, len)) {
+		ret = GPUFREQ_EINVAL;
+		goto done;
+	}
+	buf[len] = '\0';
+
+	if (kstrtouint(strim(buf), 10, &freq)) {
+		ret = GPUFREQ_EINVAL;
+		goto done;
+	}
+
+	mutex_lock(&gpufreq_debug_lock);
+	ret = gpufreq_set_gpu_max_freq(freq);
+	mutex_unlock(&gpufreq_debug_lock);
+done:
+	return (ret < 0) ? ret : count;
+}
+
 /* PROCFS: show current power state */
 static int mfgsys_power_control_proc_show(struct seq_file *m, void *v)
 {
@@ -1019,6 +1092,8 @@ PROC_FOPS_RO(asensor_info);
 PROC_FOPS_RW(limit_table);
 PROC_FOPS_RW(fix_target_opp_index);
 PROC_FOPS_RW(fix_custom_freq_volt);
+PROC_FOPS_RW(vgpu_offset);
+PROC_FOPS_RW(gpu_max_freq);
 PROC_FOPS_RW(opp_stress_test);
 #if GPUFREQ_MSSV_TEST_MODE
 PROC_FOPS_RW(mssv_test);
@@ -1043,6 +1118,8 @@ static int gpufreq_create_procfs(void)
 		PROC_ENTRY(limit_table),
 		PROC_ENTRY(fix_target_opp_index),
 		PROC_ENTRY(fix_custom_freq_volt),
+		PROC_ENTRY(vgpu_offset),
+		PROC_ENTRY(gpu_max_freq),
 		PROC_ENTRY(opp_stress_test),
 #if GPUFREQ_MSSV_TEST_MODE
 		PROC_ENTRY(mssv_test),

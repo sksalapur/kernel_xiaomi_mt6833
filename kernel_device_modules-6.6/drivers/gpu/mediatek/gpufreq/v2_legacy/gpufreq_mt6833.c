@@ -192,8 +192,18 @@ static unsigned int g_aging_load;
 static unsigned int g_mcl50_load;
 static enum gpufreq_dvfs_state g_dvfs_state;
 
+static int __gpufreq_set_vgpu_offset(int offset);
+static int __gpufreq_get_vgpu_offset(void);
+static int __gpufreq_set_gpu_max_freq(unsigned int freq);
+static unsigned int __gpufreq_get_gpu_max_freq(void);
+
 //thermal
 static struct mt_gpufreq_power_table_info *g_power_table;
+static unsigned int *g_orig_working_freq;
+static unsigned int *g_orig_working_volt;
+static int g_vgpu_offset;
+static int g_flux_max_oppidx;
+static unsigned int g_flux_max_freq;
 static DEFINE_MUTEX(gpufreq_lock);
 
 static struct gpufreq_platform_fp platform_ap_fp = {
@@ -233,6 +243,10 @@ static struct gpufreq_platform_fp platform_ap_fp = {
 	.get_core_mask_table = __gpufreq_get_core_mask_table,
 	.get_core_num = __gpufreq_get_core_num,
 	.update_power_table = __mt_update_gpufreqs_power_table,
+	.set_vgpu_offset = __gpufreq_set_vgpu_offset,
+	.get_vgpu_offset = __gpufreq_get_vgpu_offset,
+	.set_gpu_max_freq = __gpufreq_set_gpu_max_freq,
+	.get_gpu_max_freq = __gpufreq_get_gpu_max_freq,
 };
 
 static struct gpufreq_platform_fp platform_eb_fp = {
@@ -698,6 +712,10 @@ int __gpufreq_generic_commit_gpu(int target_oppidx, enum gpufreq_dvfs_state key)
 		goto done_unlock;
 	}
 
+	if (target_oppidx < g_flux_max_oppidx &&
+	    !(key & (DVFS_FIX_OPP | DVFS_FIX_FREQ_VOLT)))
+		target_oppidx = g_flux_max_oppidx;
+
 	/* randomly replace target index */
 	if (g_stress_test_enable) {
 		get_random_bytes(&target_oppidx, sizeof(target_oppidx));
@@ -741,9 +759,11 @@ int __gpufreq_generic_commit_gpu(int target_oppidx, enum gpufreq_dvfs_state key)
 				goto done_unlock;
 			}
 
-			cur_oppidx = sb_idx;
 			cur_volt = opp_table[sb_idx].volt;
 			cur_vsram = opp_table[sb_idx].vsram;
+			if (sb_idx == cur_oppidx)
+				break;
+			cur_oppidx = sb_idx;
 		}
 		/* frequency scaling */
 		ret = __gpufreq_freq_scale_gpu(cur_freq, target_freq);
@@ -772,9 +792,11 @@ int __gpufreq_generic_commit_gpu(int target_oppidx, enum gpufreq_dvfs_state key)
 				goto done_unlock;
 			}
 
-			cur_oppidx = sb_idx;
 			cur_volt = opp_table[sb_idx].volt;
 			cur_vsram = opp_table[sb_idx].vsram;
+			if (sb_idx == cur_oppidx)
+				break;
+			cur_oppidx = sb_idx;
 		}
 	}
 
@@ -892,6 +914,158 @@ int __gpufreq_fix_custom_freq_volt_gpu(unsigned int freq, unsigned int volt)
 
 done:
 	return ret;
+}
+
+/* Must be called with gpufreq_lock held */
+static void __gpufreq_rebuild_working_table(void)
+{
+	struct gpufreq_opp_info *wt = g_gpu.working_table;
+	int i;
+
+	if (!wt || !g_orig_working_freq || !g_orig_working_volt)
+		return;
+
+	for (i = 0; i < g_gpu.opp_num; i++) {
+		unsigned int base_freq = g_orig_working_freq[i];
+		unsigned int base_volt = g_orig_working_volt[i];
+		int volt;
+
+		if (i == 0 && g_flux_max_freq > base_freq) {
+			base_freq = g_flux_max_freq;
+			base_volt = (g_flux_max_freq <= 970000) ? 78750 : 79375;
+		}
+
+		volt = (int)base_volt + g_vgpu_offset;
+		if (volt < 55000)
+			volt = 55000;
+		else if (volt > 87500)
+			volt = 87500;
+		volt -= volt % PMIC_STEP;
+
+		wt[i].freq = base_freq;
+		wt[i].volt = (unsigned int)volt;
+		wt[i].vsram = __gpufreq_get_vsram_by_vgpu((unsigned int)volt);
+	}
+
+	__gpufreq_set_springboard();
+}
+
+static int __gpufreq_set_vgpu_offset(int offset)
+{
+	int ret = GPUFREQ_SUCCESS;
+
+	if (offset < -6250 || offset > 2500 || (offset % PMIC_STEP) != 0) {
+		GPUFREQ_LOGE("invalid vgpu_offset: %d (allowed -6250..2500, step %d)",
+			     offset, PMIC_STEP);
+		return GPUFREQ_EINVAL;
+	}
+
+	mutex_lock(&gpufreq_lock);
+	if (!g_gpu.working_table || !g_orig_working_volt || !g_orig_working_freq) {
+		mutex_unlock(&gpufreq_lock);
+		return GPUFREQ_ENOENT;
+	}
+
+	g_vgpu_offset = offset;
+	__gpufreq_rebuild_working_table();
+
+	if (g_gpu.power_count > 0 && !(g_dvfs_state & DVFS_FIX_FREQ_VOLT)) {
+		int idx = g_gpu.cur_oppidx;
+
+		if (idx >= 0 && idx < g_gpu.opp_num &&
+		    g_gpu.working_table[idx].freq == g_gpu.cur_freq) {
+			ret = __gpufreq_volt_scale_gpu(g_gpu.cur_volt,
+						       g_gpu.working_table[idx].volt,
+						       g_gpu.cur_vsram,
+						       g_gpu.working_table[idx].vsram);
+		}
+	}
+	mutex_unlock(&gpufreq_lock);
+
+	return ret;
+}
+
+static int __gpufreq_get_vgpu_offset(void)
+{
+	int val;
+
+	mutex_lock(&gpufreq_lock);
+	val = g_vgpu_offset;
+	mutex_unlock(&gpufreq_lock);
+
+	return val;
+}
+
+static int __gpufreq_set_gpu_max_freq(unsigned int freq)
+{
+	int target_idx = -1;
+	unsigned int min_freq, stock_max;
+	int i;
+
+	mutex_lock(&gpufreq_lock);
+	if (!g_gpu.working_table || !g_orig_working_freq || !g_orig_working_volt) {
+		mutex_unlock(&gpufreq_lock);
+		return GPUFREQ_ENOENT;
+	}
+
+	min_freq = g_orig_working_freq[g_gpu.min_oppidx];
+	stock_max = g_orig_working_freq[0];
+
+	if (freq == 0) {
+		g_flux_max_freq = stock_max;
+		g_flux_max_oppidx = 0;
+	} else if (freq < min_freq || freq > 978000) {
+		GPUFREQ_LOGE("invalid gpu_max_freq: %u (allowed 0 or %u..978000)",
+			     freq, min_freq);
+		mutex_unlock(&gpufreq_lock);
+		return GPUFREQ_EINVAL;
+	} else if (freq > stock_max) {
+		if (g_gpu.segment_id != MT6833_SEGMENT) {
+			GPUFREQ_LOGE("gpu_max_freq OC > %u unsupported on segment %u",
+				     stock_max, g_gpu.segment_id);
+			mutex_unlock(&gpufreq_lock);
+			return GPUFREQ_EINVAL;
+		}
+		g_flux_max_freq = freq;
+		g_flux_max_oppidx = 0;
+	} else {
+		for (i = 0; i <= g_gpu.min_oppidx; i++) {
+			if (g_orig_working_freq[i] <= freq)
+				break;
+		}
+		if (i > g_gpu.min_oppidx)
+			i = g_gpu.min_oppidx;
+		g_flux_max_oppidx = i;
+		g_flux_max_freq = g_orig_working_freq[i];
+	}
+
+	__gpufreq_rebuild_working_table();
+
+	if (g_gpu.power_count > 0 &&
+	    !(g_dvfs_state & (DVFS_FIX_OPP | DVFS_FIX_FREQ_VOLT))) {
+		if (g_gpu.cur_oppidx < g_flux_max_oppidx)
+			target_idx = g_flux_max_oppidx;
+		else if (g_gpu.cur_oppidx == 0 &&
+			 g_gpu.cur_freq > g_gpu.working_table[0].freq)
+			target_idx = 0;
+	}
+	mutex_unlock(&gpufreq_lock);
+
+	if (target_idx >= 0)
+		return __gpufreq_generic_commit_gpu(target_idx, DVFS_FREE);
+
+	return GPUFREQ_SUCCESS;
+}
+
+static unsigned int __gpufreq_get_gpu_max_freq(void)
+{
+	unsigned int val;
+
+	mutex_lock(&gpufreq_lock);
+	val = g_flux_max_freq;
+	mutex_unlock(&gpufreq_lock);
+
+	return val;
 }
 
 /* API: fix Freq and Volt of STACK via given Freq and Volt */
@@ -3260,6 +3434,25 @@ static int __gpufreq_init_opp_table(struct platform_device *pdev)
 			     g_gpu.working_table[i].vsram, g_gpu.working_table[i].margin);
 	}
 
+	g_orig_working_freq = kcalloc(g_gpu.opp_num, sizeof(unsigned int), GFP_KERNEL);
+	g_orig_working_volt = kcalloc(g_gpu.opp_num, sizeof(unsigned int), GFP_KERNEL);
+	if (!g_orig_working_freq || !g_orig_working_volt) {
+		kfree(g_orig_working_freq);
+		kfree(g_orig_working_volt);
+		g_orig_working_freq = NULL;
+		g_orig_working_volt = NULL;
+		GPUFREQ_LOGE("fail to alloc orig OPP backup (ENOMEM)");
+		ret = GPUFREQ_ENOMEM;
+		goto done;
+	}
+	for (i = 0; i < g_gpu.opp_num; i++) {
+		g_orig_working_freq[i] = g_gpu.working_table[i].freq;
+		g_orig_working_volt[i] = g_gpu.working_table[i].volt;
+	}
+	g_vgpu_offset = 0;
+	g_flux_max_oppidx = 0;
+	g_flux_max_freq = g_orig_working_freq[0];
+
 	/* set power info to working table */
 	__gpufreq_measure_power();
 
@@ -3857,6 +4050,8 @@ static int __gpufreq_pdrv_remove(struct platform_device *pdev)
 
 #endif				/* GPUFREQ_SELF_CTRL_MTCMOS */
 
+	kfree(g_orig_working_freq);
+	kfree(g_orig_working_volt);
 	kfree(g_gpu.working_table);
 	kfree(g_gpu.sb_table);
 	kfree(g_clk);

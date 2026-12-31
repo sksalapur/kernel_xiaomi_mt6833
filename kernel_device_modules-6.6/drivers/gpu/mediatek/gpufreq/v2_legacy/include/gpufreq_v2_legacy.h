@@ -542,6 +542,10 @@ struct gpufreq_platform_fp {
 	const struct gpufreq_opp_info *(*get_signed_table_stack)(void);
 	const struct gpufreq_opp_info *(*get_signed_table_gpu)(void);
 	void (*set_stress_test)(unsigned int mode);
+	int (*set_vgpu_offset)(int offset);
+	int (*get_vgpu_offset)(void);
+	int (*set_gpu_max_freq)(unsigned int freq);
+	unsigned int (*get_gpu_max_freq)(void);
 };
 
 struct gpuppm_platform_fp {
@@ -631,6 +635,10 @@ int gpufreq_fix_target_oppidx(enum gpufreq_target target, int oppidx);
 int gpufreq_fix_dual_target_oppidx(int gpu_oppidx, int stack_oppidx);
 int gpufreq_fix_custom_freq_volt(enum gpufreq_target target,
 	unsigned int freq, unsigned int volt);
+int gpufreq_set_vgpu_offset(int offset);
+int gpufreq_get_vgpu_offset(void);
+int gpufreq_set_gpu_max_freq(unsigned int freq);
+unsigned int gpufreq_get_gpu_max_freq(void);
 int gpufreq_fix_dual_custom_freq_volt(unsigned int fgpu, unsigned int vgpu,
 	unsigned int fstack, unsigned int vstack);
 int gpufreq_set_mfgsys_config(enum gpufreq_config_target target, enum gpufreq_config_value val);

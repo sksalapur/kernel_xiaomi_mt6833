@@ -1550,6 +1550,42 @@ done:
 	return ret;
 }
 
+int gpufreq_set_vgpu_offset(int offset)
+{
+	if (g_gpueb_support)
+		return GPUFREQ_EINVAL;
+	if (gpufreq_fp && gpufreq_fp->set_vgpu_offset)
+		return gpufreq_fp->set_vgpu_offset(offset);
+	return GPUFREQ_ENOENT;
+}
+
+int gpufreq_get_vgpu_offset(void)
+{
+	if (g_gpueb_support)
+		return 0;
+	if (gpufreq_fp && gpufreq_fp->get_vgpu_offset)
+		return gpufreq_fp->get_vgpu_offset();
+	return 0;
+}
+
+int gpufreq_set_gpu_max_freq(unsigned int freq)
+{
+	if (g_gpueb_support)
+		return GPUFREQ_EINVAL;
+	if (gpufreq_fp && gpufreq_fp->set_gpu_max_freq)
+		return gpufreq_fp->set_gpu_max_freq(freq);
+	return GPUFREQ_ENOENT;
+}
+
+unsigned int gpufreq_get_gpu_max_freq(void)
+{
+	if (g_gpueb_support)
+		return 0;
+	if (gpufreq_fp && gpufreq_fp->get_gpu_max_freq)
+		return gpufreq_fp->get_gpu_max_freq();
+	return 0;
+}
+
 /***********************************************************************************
  * Function Name      : gpufreq_fix_dual_custom_freq_volt
  * Description        : Only for GPUFREQ internal debug purpose
