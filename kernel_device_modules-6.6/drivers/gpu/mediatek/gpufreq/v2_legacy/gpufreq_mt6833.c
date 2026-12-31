@@ -865,11 +865,13 @@ int __gpufreq_fix_custom_freq_volt_gpu(unsigned int freq, unsigned int volt)
 		g_dvfs_state &= ~DVFS_FIX_FREQ_VOLT;
 		mutex_unlock(&gpufreq_lock);
 		ret = GPUFREQ_SUCCESS;
-	} else if (freq > POSDIV_2_MAX_FREQ || freq < POSDIV_8_MIN_FREQ) {
-		GPUFREQ_LOGE("invalid fixed freq: %d\n", freq);
+	} else if (freq > GPU_ACT_REF_FREQ || freq < 390000) {
+		GPUFREQ_LOGE("invalid fixed freq: %d (allowed 390000..%d)\n",
+			     freq, GPU_ACT_REF_FREQ);
 		ret = GPUFREQ_EINVAL;
-	} else if (volt > VGPU_MAX_VOLT || volt < VGPU_MIN_VOLT) {
-		GPUFREQ_LOGE("invalid fixed volt: %d\n", volt);
+	} else if (volt > 87500 || volt < 55000 || (volt % PMIC_STEP) != 0) {
+		GPUFREQ_LOGE("invalid fixed volt: %d (allowed 55000..87500, step %d)\n",
+			     volt, PMIC_STEP);
 		ret = GPUFREQ_EINVAL;
 	} else {
 		mutex_lock(&gpufreq_lock);
@@ -1091,14 +1093,24 @@ static int __gpufreq_custom_commit_gpu(unsigned int target_freq,
 			goto done_unlock;
 		}
 	} else if (target_freq > cur_freq) {
-		/* voltage scaling */
+		/* voltage scaling (signed deltas handle simultaneous OC+UV safely) */
 		while (target_volt != cur_volt) {
-			if ((target_vsram - cur_volt) > MAX_BUCK_DIFF) {
-				sb_volt = cur_volt + MAX_BUCK_DIFF;
-				sb_vsram = __gpufreq_get_vsram_by_vgpu(sb_volt);
+			if (target_volt > cur_volt) {
+				if ((int)target_vsram - (int)cur_volt > (int)MAX_BUCK_DIFF) {
+					sb_volt = cur_volt + MAX_BUCK_DIFF;
+					sb_vsram = __gpufreq_get_vsram_by_vgpu(sb_volt);
+				} else {
+					sb_volt = target_volt;
+					sb_vsram = target_vsram;
+				}
 			} else {
-				sb_volt = target_volt;
-				sb_vsram = target_vsram;
+				if ((int)cur_vsram - (int)target_volt > (int)MAX_BUCK_DIFF) {
+					sb_volt = cur_volt - MAX_BUCK_DIFF;
+					sb_vsram = __gpufreq_get_vsram_by_vgpu(sb_volt);
+				} else {
+					sb_volt = target_volt;
+					sb_vsram = target_vsram;
+				}
 			}
 
 			ret = __gpufreq_volt_scale_gpu(cur_volt, sb_volt, cur_vsram, sb_vsram);
@@ -1124,14 +1136,24 @@ static int __gpufreq_custom_commit_gpu(unsigned int target_freq,
 			GPUFREQ_LOGE("fail to scale Fgpu: (%d->%d)", cur_freq, target_freq);
 			goto done_unlock;
 		}
-		/* voltage scaling */
+		/* voltage scaling (signed deltas handle simultaneous UC+OV safely) */
 		while (target_volt != cur_volt) {
-			if ((cur_vsram - target_volt) > MAX_BUCK_DIFF) {
-				sb_volt = cur_volt - MAX_BUCK_DIFF;
-				sb_vsram = __gpufreq_get_vsram_by_vgpu(sb_volt);
+			if (target_volt < cur_volt) {
+				if ((int)cur_vsram - (int)target_volt > (int)MAX_BUCK_DIFF) {
+					sb_volt = cur_volt - MAX_BUCK_DIFF;
+					sb_vsram = __gpufreq_get_vsram_by_vgpu(sb_volt);
+				} else {
+					sb_volt = target_volt;
+					sb_vsram = target_vsram;
+				}
 			} else {
-				sb_volt = target_volt;
-				sb_vsram = target_vsram;
+				if ((int)target_vsram - (int)cur_volt > (int)MAX_BUCK_DIFF) {
+					sb_volt = cur_volt + MAX_BUCK_DIFF;
+					sb_vsram = __gpufreq_get_vsram_by_vgpu(sb_volt);
+				} else {
+					sb_volt = target_volt;
+					sb_vsram = target_vsram;
+				}
 			}
 
 			ret = __gpufreq_volt_scale_gpu(cur_volt, sb_volt, cur_vsram, sb_vsram);
@@ -1263,6 +1285,7 @@ static int __gpufreq_freq_scale_gpu(unsigned int freq_old, unsigned int freq_new
 	unsigned int pcw = 0;
 	unsigned int pll = 0;
 	unsigned int parking = false;
+	int clk_ret = 0;
 	int ret = GPUFREQ_SUCCESS;
 
 	GPUFREQ_TRACE_START("freq_old=%d, freq_new=%d", freq_old, freq_new);
@@ -1305,7 +1328,8 @@ static int __gpufreq_freq_scale_gpu(unsigned int freq_old, unsigned int freq_new
 				__gpufreq_abort("fail to enable clk_fhctl (%d)", ret);
 				goto done;
 			}
-			ret = clk_set_rate(g_clk->clk_fhctl,freq_new*1000);
+			clk_ret = clk_set_rate(g_clk->clk_fhctl, freq_new * 1000);
+			ret = clk_ret;
 			clk_disable_unprepare(g_clk->clk_fhctl);
 
 			/* 2. compute CON1 with target POSDIV */
@@ -1327,7 +1351,8 @@ static int __gpufreq_freq_scale_gpu(unsigned int freq_old, unsigned int freq_new
 				__gpufreq_abort("fail to enable clk_fhctl (%d)", ret);
 				goto done;
 			}
-			ret = clk_set_rate(g_clk->clk_fhctl, freq_new*1000);
+			clk_ret = clk_set_rate(g_clk->clk_fhctl, freq_new * 1000);
+			ret = clk_ret;
 			clk_disable_unprepare(g_clk->clk_fhctl);
 		}
 #else
@@ -1358,15 +1383,27 @@ static int __gpufreq_freq_scale_gpu(unsigned int freq_old, unsigned int freq_new
 			__gpufreq_abort("fail to enable clk_fhctl (%d)", ret);
 			goto done;
 		}
-		ret = clk_set_rate(g_clk->clk_fhctl, freq_new*1000);
+		clk_ret = clk_set_rate(g_clk->clk_fhctl, freq_new * 1000);
+		ret = clk_ret;
 		clk_disable_unprepare(g_clk->clk_fhctl);
 #endif
 	}
 
 	g_gpu.cur_freq = __gpufreq_get_real_fgpu();
-	if (unlikely(g_gpu.cur_freq != freq_new))
-		__gpufreq_abort("inconsistent scaled Fgpu, cur_freq: %d, target_freq: %d",
-				g_gpu.cur_freq, freq_new);
+	if (unlikely(g_gpu.cur_freq != freq_new)) {
+		u32 con1 = readl(MFGPLL_CON1);
+		unsigned int fm = __gpufreq_get_fmeter_fgpu();
+
+		if (g_dvfs_state & DVFS_FIX_FREQ_VOLT) {
+			pr_err("[GPU/FREQ][FIX-ERR] Fgpu mismatch: cur=%u target=%u old=%u con1=0x%08x pcw=0x%x posdiv=%d->%d park=%u clk_ret=%d fmeter=%u\n",
+			       g_gpu.cur_freq, freq_new, freq_old, con1, pcw,
+			       cur_posdiv, target_posdiv, parking, clk_ret, fm);
+			ret = GPUFREQ_EINVAL;
+			goto done;
+		}
+		__gpufreq_abort("inconsistent scaled Fgpu, cur_freq: %d, target_freq: %d (con1=0x%08x, clk_ret=%d, fmeter=%u)",
+				g_gpu.cur_freq, freq_new, con1, clk_ret, fm);
+	}
 
 	GPUFREQ_LOGD("Fgpu: %d, PCW: 0x%x, CON1: 0x%08x", g_gpu.cur_freq, pcw, pll);
 

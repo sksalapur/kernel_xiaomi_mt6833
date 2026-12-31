@@ -466,18 +466,22 @@ done:
 /* PROCFS: show current state of kept freq and volt */
 static int fix_custom_freq_volt_proc_show(struct seq_file *m, void *v)
 {
+	struct gpufreq_debug_opp_info opp_info = {};
 	unsigned int dvfs_state = DVFS_FREE;
 	unsigned int cur_fgpu = 0, cur_vgpu = 0;
 	unsigned int cur_fstack = 0, cur_vstack = 0;
 
 	mutex_lock(&gpufreq_debug_lock);
 
-	dvfs_state = g_shared_status->dvfs_state;
+	opp_info = gpufreq_get_debug_opp_info(TARGET_GPU);
+	dvfs_state = opp_info.dvfs_state;
 	if (g_dual_buck) {
-		cur_fgpu = g_shared_status->cur_fgpu;
-		cur_vgpu = g_shared_status->cur_vgpu;
-		cur_fstack = g_shared_status->cur_fstack;
-		cur_vstack = g_shared_status->cur_vstack;
+		struct gpufreq_debug_opp_info stack_info =
+			gpufreq_get_debug_opp_info(TARGET_STACK);
+		cur_fgpu = opp_info.cur_freq;
+		cur_vgpu = opp_info.cur_volt;
+		cur_fstack = stack_info.cur_freq;
+		cur_vstack = stack_info.cur_volt;
 		if ((dvfs_state & DVFS_FIX_FREQ_VOLT) &&
 			(cur_fgpu == g_fixed_fgpu) && (cur_vgpu == g_fixed_vgpu) &&
 			(cur_fstack == g_fixed_fstack) && (cur_vstack == g_fixed_vstack))
@@ -486,8 +490,8 @@ static int fix_custom_freq_volt_proc_show(struct seq_file *m, void *v)
 		else
 			seq_puts(m, "[GPUFREQ-DEBUG] fix GPU F/V, STACK F/V is disabled\n");
 	} else {
-		cur_fgpu = g_shared_status->cur_fgpu;
-		cur_vgpu = g_shared_status->cur_vgpu;
+		cur_fgpu = opp_info.cur_freq;
+		cur_vgpu = opp_info.cur_volt;
 		if ((dvfs_state & DVFS_FIX_FREQ_VOLT) &&
 			(cur_fgpu == g_fixed_fgpu) && (cur_vgpu == g_fixed_vgpu))
 			seq_printf(m, "[GPUFREQ-DEBUG] fix GPU F(%d)/V(%d)\n", cur_fgpu, cur_vgpu);
@@ -524,24 +528,18 @@ static ssize_t fix_custom_freq_volt_proc_write(struct file *file,
 	mutex_lock(&gpufreq_debug_lock);
 
 	if (sscanf(buf, "%7d %7d %7d %7d", &fgpu, &vgpu, &fstack, &vstack) == 4) {
-		ret = gpufreq_fix_dual_custom_freq_volt(fgpu, vgpu, fstack, vstack);
-		if (ret)
-			GPUFREQ_LOGE("fail to fix GPU F(%d)/V(%d), STACK F(%d)/V(%d) (%d)",
-				fgpu, vgpu, fstack, vstack, ret);
-		else {
-			g_fixed_fgpu = fgpu;
-			g_fixed_vgpu = vgpu;
-			g_fixed_fstack = fstack;
-			g_fixed_vstack = vstack;
-		}
+		GPUFREQ_LOGE("dual-buck fix_custom_freq_volt is unsupported on this platform");
+		ret = GPUFREQ_EINVAL;
 	} else if (sscanf(buf, "%7d %7d", &freq, &volt) == 2) {
 		ret = gpufreq_fix_custom_freq_volt(TARGET_DEFAULT, freq, volt);
 		if (ret)
 			GPUFREQ_LOGE("fail to fix F(%d)/V(%d) (%d)", freq, volt, ret);
 		else {
 			if (g_dual_buck) {
-				g_fixed_fgpu = g_shared_status->cur_fgpu;
-				g_fixed_vgpu = g_shared_status->cur_vgpu;
+				struct gpufreq_debug_opp_info opp_info =
+					gpufreq_get_debug_opp_info(TARGET_GPU);
+				g_fixed_fgpu = opp_info.cur_freq;
+				g_fixed_vgpu = opp_info.cur_volt;
 				g_fixed_fstack = freq;
 				g_fixed_vstack = volt;
 			} else {
@@ -1044,7 +1042,7 @@ static int gpufreq_create_procfs(void)
 		//PROC_ENTRY(asensor_info),
 		PROC_ENTRY(limit_table),
 		PROC_ENTRY(fix_target_opp_index),
-		//PROC_ENTRY(fix_custom_freq_volt),
+		PROC_ENTRY(fix_custom_freq_volt),
 		PROC_ENTRY(opp_stress_test),
 #if GPUFREQ_MSSV_TEST_MODE
 		PROC_ENTRY(mssv_test),
