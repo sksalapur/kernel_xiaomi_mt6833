@@ -16,7 +16,11 @@ int set_kernel_soc(struct mtk_battery *gm, int _soc)
 
 void set_fg_bat_tmp_c_gap(struct mtk_battery *gm, int tmp)
 {
-	/*battery_set_property(gm, BAT_PROP_UISOC, tmp);*/
+	int cur_tmp = force_get_tbat(gm, true);
+
+	gm->bat_tmp_c_int_gap = tmp;
+	gm->bat_tmp_c_ht = cur_tmp + tmp;
+	gm->bat_tmp_c_lt = cur_tmp - tmp;
 }
 
 void set_fg_time(struct mtk_battery *gm, int _time)
@@ -523,6 +527,7 @@ void fg_construct_battery_profile_by_vboot(struct mtk_battery *gm,
 				__func__,
 				table_index, j,
 				_vboot, profile_p[j].voltage, algo->qmax_t_0ma);
+			algo->qmax_t_0ma = 3000;
 		}
 
 		if (algo->qmax_t_0ma > 50000) {
@@ -530,6 +535,7 @@ void fg_construct_battery_profile_by_vboot(struct mtk_battery *gm,
 				__func__,
 				table_index, j,
 				_vboot, profile_p[j].voltage, algo->qmax_t_0ma);
+			algo->qmax_t_0ma = 50000;
 		}
 
 		for (i = 0; i < 100; i++)
@@ -557,6 +563,7 @@ void fg_construct_battery_profile_by_vboot(struct mtk_battery *gm,
 				table_index, j,
 				_vboot, profile_p[j].voltage,
 				algo->qmax_t_0ma_tb1);
+			algo->qmax_t_0ma_tb1 = 3000;
 		}
 
 		if (algo->qmax_t_0ma_tb1 > 50000) {
@@ -565,6 +572,7 @@ void fg_construct_battery_profile_by_vboot(struct mtk_battery *gm,
 				table_index, j,
 				_vboot, profile_p[j].voltage,
 				algo->qmax_t_0ma_tb1);
+			algo->qmax_t_0ma_tb1 = 50000;
 		}
 
 		for (i = 0; i < 100; i++)
@@ -648,6 +656,12 @@ static int fg_compensate_battery_voltage_from_low(
 			__func__);
 			fg_volt = profile_p[0].voltage;
 		}
+	}
+
+	if (high <= 0) {
+		bm_err(gm, "[ERR][%s] voltage %d below profile floor\n",
+			__func__, oriv);
+		return profile_p[0].voltage;
 	}
 
 	/* check V+IR > orig_v  every 0.1% */
@@ -1248,7 +1262,7 @@ void fgr_imix_error_calibration(struct mtk_battery *gm)
 
 void fgr_dlpt_sd_handler(struct mtk_battery *gm)
 {
-	gm->ui_soc = 0;
+	gm->algo.ui_soc = 0;
 	gm->algo.low_tracking_enable = 0;
 	set_fg_time(gm, 0);
 	battery_set_property(gm, BAT_PROP_ENABLE_UISOC_HT_INT, 0);
@@ -1512,7 +1526,13 @@ void fgr_bat_int2_l_handler(struct mtk_battery *gm)
 	algo = &gm->algo;
 
 	_car = gauge_get_int_property(gm, GAUGE_PROP_COULOMB);
-	delta_car_bat0 = abs(algo->prev_car_bat0 - _car);
+	if (_car >= algo->prev_car_bat0) {
+		bm_debug(gm, "[%s] ignore non-discharge delta _car:%d prev:%d\n",
+			__func__, _car, algo->prev_car_bat0);
+		fgr_update_uisoc_lt(gm);
+		return;
+	}
+	delta_car_bat0 = algo->prev_car_bat0 - _car;
 	fgr_update_uisoc_threshold(gm);
 
 	if (algo->lt_gap > 0)

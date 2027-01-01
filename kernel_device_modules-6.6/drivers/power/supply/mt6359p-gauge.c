@@ -2947,7 +2947,7 @@ static int coulomb_interrupt_lt_set(struct mtk_gauge *gauge,
 	r_fg_value = gauge->hw_status.r_fg_value;
 	car_tune_value = gauge->gm->fg_cust_data.car_tune_value;
 	bm_debug(gauge->gm, "%s car=%d\n", __func__, val);
-	if (car == 0) {
+	if (car <= 0) {
 		disable_gauge_irq(gauge, COULOMB_L_IRQ);
 		return 0;
 	}

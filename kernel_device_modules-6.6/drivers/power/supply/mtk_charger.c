@@ -3788,6 +3788,8 @@ static int psy_charger_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CHARGE_NOW:
 		ret = charger_dev_get_adc(info->chg1_dev,
 			ADC_CHANNEL_VBAT, &chg_vbat, &vbat_max);
+		if (ret < 0 || chg_vbat <= 0)
+			return ret < 0 ? ret : -ENODATA;
 		val->intval = chg_vbat;
 		break;
 	default:

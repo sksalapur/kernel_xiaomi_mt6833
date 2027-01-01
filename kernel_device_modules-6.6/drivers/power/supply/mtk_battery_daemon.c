@@ -307,8 +307,10 @@ void fg_daemon_send_data(struct mtk_battery *gm,
 					gm->fg_version.custom_table_len !=
 						sizeof(struct fuel_gauge_table_custom_data)) {
 
-					gm->algo.active = true;
-					battery_algo_init(gm);
+					if (!gm->algo.active) {
+						gm->algo.active = true;
+						battery_algo_init(gm);
+					}
 					bm_err(gm, "[%s]: %d %d,%d %d,%d %zu,%d %zu, enable Kernel mode Gauge\n",
 						__func__,
 						gm->fg_version.daemon_cmds, FG_DAEMON_CMD_FROM_USER_NUMBER,
@@ -3005,6 +3007,11 @@ static void mtk_battery_daemon_handler(struct mtk_battery *gm, void *nl_data,
 	}
 
 	msg = nl_data;
+	if (gm->algo.active) {
+		bm_debug(gm, "[%s] kernel algo active, ignoring daemon cmd:%d\n",
+			__func__, msg->cmd);
+		return;
+	}
 //	ret_msg->nl_cmd = msg->nl_cmd;
 	ret_msg->cmd = msg->cmd;
 	ret_msg->instance_id = msg->instance_id;
