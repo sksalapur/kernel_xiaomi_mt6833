@@ -29,7 +29,7 @@ Downstream fork of [SantiPT007/kernel_xiaomi_mt6833](https://github.com/SantiPT0
   - `CONFIG_RCU_LAZY=y` + `CONFIG_RCU_NOCB_CPU_DEFAULT_ALL=y` (`rcu_nocbs=0-7`).
   - `transparent_hugepage=madvise` (overrides `never` in `mt6833.dts`).
 - Battery & GPU:
-  - `mtk_battery`: fallback to profile `0` (`COSMX 68K`, ~`4893 mAh`) instead of dummy profile `3` (`1984 mAh`), fixed `sw_uisoc_timer_work_handler` `container_of` typo, guarded divisions, clamped `fg_c_soc` `[0, 10000]`, raised `lt_gap` floor `0.1% -> 0.4%`, removed double `ui_soc/soc` scaling. Also guarded kernel-mode algo against incompatible `fuelgauged` netlink commands, fixed `get_charger_vbat()` `/10` scaling and `charger_dev_get_adc()` error handling, assigned `qmax_t_0ma*` clamps, initialized `bat_tmp_c_ht/lt`, ignored non-discharge `int2_l` deltas, fixed `fgr_dlpt_sd_handler()` and `profile_p[-1]` bounds check, and guarded `car <= 0` in `coulomb_interrupt_lt_set()`. *(Possible fix for reported heavy-load drops to `1%`; untested on affected devices.)*
+  - `mtk_battery`: fallback to profile `0` (`COSMX 68K`, ~`4893 mAh`) instead of dummy profile `3` (`1984 mAh`), fixed `sw_uisoc_timer_work_handler` `container_of` typo, guarded divisions, clamped `fg_c_soc` `[0, 10000]`, raised `lt_gap` floor `0.1% -> 0.4%`, removed double `ui_soc/soc` scaling. Also guarded kernel-mode algo against incompatible `fuelgauged` netlink commands, fixed `get_charger_vbat()` `/10` scaling and `charger_dev_get_adc()` error handling, assigned `qmax_t_0ma*` clamps, initialized `bat_tmp_c_ht/lt`, ignored non-discharge `int2_l` deltas, wrote `gm->algo.ui_soc` in `fgr_dlpt_sd_handler()`, guarded `profile_p[-1]` (`high <= 0`) in `fg_compensate_battery_voltage_from_low()`, and guarded `car <= 0` in `coulomb_interrupt_lt_set()`. *(Possible fix for reported heavy-load drops to `1%`; untested on affected devices.)*
   - `gpufreq`: hardened `/proc/gpufreqv2/fix_custom_freq_volt` (NULL-deref, `390..1068 MHz` / `550..875 mV` clamps, signed deltas for mixed OC+UV/UC+OV, dropped unimplemented dual-buck call, returns `EINVAL` with `MFGPLL_CON1`/`fmeter` log instead of `BUG_ON(1)` on mismatch). Platform caps `MFGPLL` output at `978 MHz`; `segment_upbound=11` (`955 MHz`) kept default.
   - Added `/proc/gpufreqv2/vgpu_offset` (`-6250..+2500`, step `625`, keeps DVFS active) and `/proc/gpufreqv2/gpu_max_freq` (`0` or `390000..978000` kHz, optional `978 MHz` top OPP) for use with [FLUX GPU Tuner](https://github.com/sksalapur/flux-gpu-tuner).
 - Hardware & driver fixes:
@@ -82,12 +82,14 @@ Packaging notes:
 
 ## Credits
 
-- [SantiPT007](https://github.com/SantiPT007/kernel_xiaomi_mt6833) — MT6833 `6.6` bring-up and upstream driver fixes.
-- [_aLpHa](https://github.com/aLpHa-Git-69/kernel_xiaomi_mt6833_66) — OTG deferral, `mt6360` boost, `AW87559` preset loader, BPF fixes.
+- [SantiPT007](https://github.com/SantiPT007/kernel_xiaomi_mt6833) — MT6833 `6.6` bring-up, `SUSFS v2.4.0` integration, `EXTRA_CONFIG`, and upstream driver fixes.
+- [_aLpHa](https://github.com/aLpHa-Git-69/kernel_xiaomi_mt6833_66) — OTG deferral, `mt6360` boost, `AW87559` preset loader, `camera_mem`, SD card `mmc1`, `FTS_PATCH_COMERR_PM`, and BPF/config fixes.
 - [ChenXingHai / AstraCore-Kernel](https://github.com/chenggenh01-create/AstraCore-Kernel) — `sdcardfs` `sdcardfs_create()` unlock/cred fix (`b5232e5a8f`).
-- [cristidclxvi](https://github.com/cristidclxvi), [Wmakes](https://github.com/Wmakes), [dm700-devs](https://github.com/dm700-devs).
-- Google (`android15-6.6`), Linux, MediaTek, Xiaomi MiCode.
-- [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3), [tiann/KernelSU](https://github.com/tiann/KernelSU), [SukiSU-Ultra](https://github.com/SukiSU-Ultra/SukiSU-Ultra), SUSFS.
+- [cristidclxvi](https://github.com/cristidclxvi) — Reference `camellia` device/kernel bring-up.
+- [Wmakes](https://github.com/Wmakes) — Linux `6.6` SD card compatibility report ([`SantiPT007/kernel_xiaomi_mt6833#1`](https://github.com/SantiPT007/kernel_xiaomi_mt6833/issues/1)).
+- [dm700-devs](https://github.com/dm700-devs) — MT6833 development.
+- Google (`android15-6.6`), Linux Kernel, MediaTek, Xiaomi MiCode.
+- [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3), [tiann/KernelSU](https://github.com/tiann/KernelSU), [SukiSU-Ultra](https://github.com/SukiSU-Ultra/SukiSU-Ultra), `simonpunk` (`SUSFS v2.4.0`).
 
 ## License
 
